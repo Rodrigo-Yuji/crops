@@ -402,7 +402,7 @@ function renderSeasonFx() {
   box.innerHTML = "";
   if (state.season === "summer") return renderLensFlare(box);
   const conf = {
-    autumn: { n: 14, make: () => leafSvg(Math.round(rnd(26, 44)), pickOne(LEAF_COLORS)), dur: [10, 18], sway: [30, 80] },
+    autumn: { n: 15, make: () => leafSvg(Math.round(rnd(26, 44)), pickOne(LEAF_COLORS)), dur: [10, 18], sway: [30, 80] },
     winter: { n: 24, make: () => snowSvg(Math.round(rnd(18, 34))), dur: [11, 22], sway: [15, 45] },
     spring: { n: 40, make: () => "", dur: [0.8, 1.4], sway: [0, 0] },
   }[state.season];
@@ -419,22 +419,34 @@ function renderSeasonFx() {
   }
 }
 
-// Summer: sun glare as seen through a camera lens. A sun glow in the corner and
-// a chain of soft discs, rings and aperture hexagons along the diagonal through it.
-const FLARE_TINTS = ["255,200,90", "255,160,60", "255,225,150", "140,210,200", "190,160,230"];
+// Summer: sun rays fanning out from the top corner, with specks of sunlight
+// floating in them as soft, out-of-focus lens highlights that twinkle.
 function renderLensFlare(box) {
   box.append(el("span", "sun"));
-  const n = 11;
-  for (let i = 0; i < n; i++) {
-    const t = (i + rnd(0.2, 0.8)) / n; // 0 = at the sun, 1 = far corner
-    const kind = pickOne(["disc", "disc", "hex", "hex", "ring"]);
-    const size = Math.round(kind === "ring" ? rnd(70, 140) : rnd(26, 90) * (1 - t * 0.4));
-    const p = el("span", `p flare ${kind}`);
-    p.style.left = `calc(${88 - t * 82}% - ${size / 2}px)`;
-    p.style.top = `calc(${6 + t * 82}% - ${size / 2}px)`;
-    p.style.setProperty("--size", `${size}px`);
-    p.style.setProperty("--tint", pickOne(FLARE_TINTS));
-    const dur = rnd(6, 11);
+  const rays = 8;
+  for (let i = 0; i < rays; i++) {
+    const r = el("span", "ray");
+    r.style.setProperty("--a", `${18 + (i / (rays - 1)) * 60 + rnd(-3, 3)}deg`);
+    r.style.setProperty("--w", `${Math.round(rnd(40, 110))}px`);
+    const dur = rnd(7, 13);
+    r.style.animationDuration = `${dur}s`;
+    r.style.animationDelay = `${-rnd(0, dur)}s`;
+    box.append(r);
+  }
+  const motes = 28;
+  for (let i = 0; i < motes; i++) {
+    // Mostly within the lit fan below/left of the sun.
+    const t = Math.sqrt(Math.random());
+    const ang = rnd(15, 80) * Math.PI / 180;
+    const x = 94 - Math.sin(ang) * t * 100;
+    const y = -4 + Math.cos(ang) * t * 110;
+    const p = el("span", "p mote");
+    p.style.left = `${x}%`;
+    p.style.top = `${y}%`;
+    p.style.setProperty("--size", `${Math.round(rnd(6, 18))}px`);
+    p.style.setProperty("--dx", `${Math.round(rnd(-30, 30))}px`);
+    p.style.setProperty("--dy", `${Math.round(rnd(-25, 25))}px`);
+    const dur = rnd(5, 10);
     p.style.animationDuration = `${dur}s`;
     p.style.animationDelay = `${-rnd(0, dur)}s`;
     box.append(p);
