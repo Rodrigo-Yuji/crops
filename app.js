@@ -1141,7 +1141,14 @@ async function exportPng() {
   });
 
   ctx.textAlign = "left"; ctx.fillStyle = "#5c4530"; ctx.font = '14px "Patrick Hand", cursive';
-  ctx.fillText(location.host + location.pathname, M, H - M + 4);
+  const link = location.host + location.pathname;
+  ctx.fillText(link, M, H - M + 4);
+  // Small timestamp right after the link: when this image was made.
+  const stamp = new Date().toLocaleString(state.lang === "pt" ? "pt-BR" : "en-US",
+    { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const linkW = ctx.measureText(link).width;
+  ctx.font = '12px "Patrick Hand", cursive'; ctx.fillStyle = "#8a7050";
+  ctx.fillText(`· ${stamp}`, M + linkW + 8, H - M + 4);
 
   cv.toBlob((blob) => {
     const a = document.createElement("a");
