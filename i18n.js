@@ -71,7 +71,7 @@ const I18N = {
       "<b>Water:</b> water the tile once per stage (the soil must stay wet for at least 10% of the stage).",
       "<b>Tending:</b> talk to the plants, or use a Gramophone / One-man Band, at every stage.",
       "<b>No killjoys:</b> no weeds, garden detritus or rotten plants within 1.5 tiles.",
-      "<b>Crowding:</b> at most 10 plants per tile (square layout: 3×3 = 9; hexagonal: 3-4-3 = 10).",
+      "<b>Crowding:</b> at most 10 plants per tile (square layout: 3×3 = 9; hexagonal: 2-3-2-3 = 10).",
       "<b>Mind the start:</b> the net balance is zero, but the exchange happens at each stage change. If the soil starts empty, the first plant to grow finds nothing to consume, gets stressed and returns less. Start with some nutrients in the soil.",
     ],
     sources: `Data: <a href="https://dontstarve.wiki.gg/wiki/Farming_(DST)" target="_blank" rel="noopener">Farming (DST) wiki</a> · <a href="https://kleiforums.com/forums/topic/123986-the-starvers-guide-to-self-feeding-farms/" target="_blank" rel="noopener">The Starver's Guide to Self-Feeding Farms</a>. Fan project, not affiliated with Klei Entertainment.`,
@@ -160,10 +160,11 @@ const I18N = {
     layoutNames: { square: "Square", hex: "Hexagonal" },
     layoutTips: {
       square: "3×3 grid: 9 mounds per tile",
-      hex: "Hexagonal: rows of 3-4-3 in a zigzag, 10 mounds per tile (the most before overcrowding)",
+      hex: "Hexagonal: rows of 2-3-2-3 in a zigzag, 10 mounds per tile (the most before overcrowding)",
     },
+    rotateTitle: (deg) => `Turn the hexagonal pattern 90° to match how you tilled (now ${deg}°)`,
     layoutLost: (n) => `${n} plant(s) didn't fit in 9 mounds and were left out (Undo brings them back).`,
-    guideOrderHex: "Numbers show the planting order: column by column (3, 4 and 3 mounds), top to bottom.",
+    guideOrderHex: "Numbers show the planting order: left to right, top to bottom where mounds line up.",
   },
 
   pt: {
@@ -222,7 +223,7 @@ const I18N = {
       "<b>Água:</b> regue o tile uma vez por estágio (o solo precisa ficar molhado em pelo menos 10% do estágio).",
       "<b>Cuidado:</b> converse com as plantas ou use Gramofone / One-man Band a cada estágio.",
       "<b>Sem estraga-prazeres:</b> nada de ervas daninhas, detritos ou plantas podres a 1,5 tile.",
-      "<b>Lotação:</b> no máximo 10 plantas por tile (layout quadrado: 3×3 = 9; hexagonal: 3-4-3 = 10).",
+      "<b>Lotação:</b> no máximo 10 plantas por tile (layout quadrado: 3×3 = 9; hexagonal: 2-3-2-3 = 10).",
       "<b>Atenção ao começo:</b> o saldo é zero, mas a troca acontece na virada de estágio. Se o solo começar vazio, a primeira planta a crescer não encontra o que consumir, ganha estresse e devolve menos. Comece com algum estoque de nutrientes no solo.",
     ],
     sources: `Dados: <a href="https://dontstarve.wiki.gg/wiki/Farming_(DST)" target="_blank" rel="noopener">wiki Farming (DST)</a> · <a href="https://kleiforums.com/forums/topic/123986-the-starvers-guide-to-self-feeding-farms/" target="_blank" rel="noopener">The Starver's Guide to Self-Feeding Farms</a>. Projeto de fã, sem ligação com a Klei Entertainment.`,
@@ -311,9 +312,10 @@ const I18N = {
     layoutNames: { square: "Quadrado", hex: "Hexagonal" },
     layoutTips: {
       square: "Grid 3×3: 9 covas por tile",
-      hex: "Hexagonal: fileiras de 3-4-3 em zigue-zague, 10 covas por tile (o máximo antes da superlotação)",
+      hex: "Hexagonal: fileiras de 2-3-2-3 em zigue-zague, 10 covas por tile (o máximo antes da superlotação)",
     },
+    rotateTitle: (deg) => `Girar o padrão hexagonal 90° para ficar como você arou (agora ${deg}°)`,
     layoutLost: (n) => `${n} planta(s) não couberam em 9 covas e ficaram de fora (Desfazer traz de volta).`,
-    guideOrderHex: "Os números mostram a ordem de plantio: coluna por coluna (3, 4 e 3 covas), de cima para baixo.",
+    guideOrderHex: "Os números mostram a ordem de plantio: da esquerda para a direita, de cima para baixo onde as covas se alinham.",
   },
 };

@@ -510,3 +510,8 @@ body[data-cvd="achromatomaly"] .dot.nut, body[data-cvd="achromatomaly"] .flag.nu
   .farm-tools { grid-template-columns: auto auto; }
 }
 @media (max-width: 760px) { .seedtable td.nm small.sz { display: none; } }
+
+/* Hex turn button (last segment of the layout switch) */
+.layout-switch .seg.rot { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; color: var(--gold); }
+.layout-switch .hexmini svg { display: block; }
+.layout-switch .seg.rot { padding: 0 6px; font-size: 15px; }

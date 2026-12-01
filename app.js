@@ -20,35 +20,40 @@ const STORE_KEY = "dst-giant-planner-v1";
 const MAX_SIDE = 8;
 // ---------- Mound layouts ----------
 // Positions are in game units inside one 4×4 tile (x right, y down).
-// square: 3×3 grid (9 mounds). hex: rows of 3-4-3 in a zigzag (10 mounds, the
-// most a tile holds before overcrowding).
+// square: 3×3 grid (9 mounds). hex: the game's hexagonal tilling, rows of 2-3-2-3
+// on an equilateral lattice (10 mounds, the most a tile holds before overcrowding).
+// The hex pattern is not symmetric, so it comes in four turns: hex0 / hex90 /
+// hex180 / hex270 (hex0 = 2 mounds on the top row).
+// The 8 ways to turn/mirror a tile, about its centre; their order matches
+// SYM_ICONS: as drawn, mirror ⇋, mirror ⇅, 180°, then the four with a 90° turn.
+const TILE_SYMS = [
+  ([x, y]) => [x, y], ([x, y]) => [4 - x, y], ([x, y]) => [x, 4 - y], ([x, y]) => [4 - x, 4 - y],
+  ([x, y]) => [y, x], ([x, y]) => [4 - y, x], ([x, y]) => [y, 4 - x], ([x, y]) => [4 - y, 4 - x],
+];
+const ROT_CW = TILE_SYMS[5];
 const LAYOUTS = (() => {
   const U = RULES.tileUnits, a = U / 3;
   const square = [];
   for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) square.push([(c + 0.5) * a, (r + 0.5) * a]);
-  const hex = [
-    [2 - a, 2 - a], [2, 2 - a], [2 + a, 2 - a],
-    [0.5, 2], [1.5, 2], [2.5, 2], [3.5, 2],
-    [2 - a, 2 + a], [2, 2 + a], [2 + a, 2 + a],
-  ];
-  // Symmetries as permutations: out[perm[i]] = tile[i]. The first four (as drawn,
-  // mirror left-right, mirror top-bottom, turn 180°) mean the same in both layouts.
-  const sqSym = [
-    (r, c) => [r, c], (r, c) => [r, 2 - c], (r, c) => [2 - r, c], (r, c) => [2 - r, 2 - c],
-    (r, c) => [c, r], (r, c) => [c, 2 - r], (r, c) => [2 - c, r], (r, c) => [2 - c, 2 - r],
-  ].map((f) => Array.from({ length: 9 }, (_, i) => { const [r, c] = f(Math.floor(i / 3), i % 3); return r * 3 + c; }));
-  const hexSym = [
-    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-    [2, 1, 0, 6, 5, 4, 3, 9, 8, 7],
-    [7, 8, 9, 3, 4, 5, 6, 0, 1, 2],
-    [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
-  ];
-  const build = (id, pos, syms) => {
-    // Planting / tidy-fill order: column by column (the three column bands of the
-    // tile; in hex the middle one holds 4 mounds), top to bottom, then left to right.
-    const band = (x) => Math.min(2, Math.max(0, Math.round(x / a - 0.5)));
+  const s = 16 / 15, h = s * Math.sqrt(3) / 2; // lattice spacing; row height
+  const hex0 = [];
+  [2, 3, 2, 3].forEach((n, r) => {
+    const y = 2 + (r - 1.5) * h;
+    for (let k = 0; k < n; k++) hex0.push([2 + (k - (n - 1) / 2) * s, y]);
+  });
+  const near = (p, q) => Math.abs(p[0] - q[0]) < 0.01 && Math.abs(p[1] - q[1]) < 0.01;
+  // Index of each position after a transform, or null if it leaves the pattern.
+  const permFor = (pos, f, target = pos) => {
+    const perm = pos.map((p) => target.findIndex((q) => near(f(p), q)));
+    return perm.every((j) => j >= 0) ? perm : null;
+  };
+  const build = (id, kind, pos, rot = 0) => {
+    // Symmetries the pattern allows, as permutations: out[perm[i]] = tile[i].
+    const syms = [], symIds = [];
+    TILE_SYMS.forEach((f, k) => { const p = permFor(pos, f); if (p) { syms.push(p); symIds.push(k); } });
+    // Planting / tidy-fill order: column by column (left to right), top to bottom.
     const order = pos.map((_, i) => i).sort((i, j) =>
-      band(pos[i][0]) - band(pos[j][0]) || pos[i][1] - pos[j][1] || pos[i][0] - pos[j][0]);
+      Math.round((pos[i][0] - pos[j][0]) * 100) || pos[i][1] - pos[j][1]);
     // Neighbouring mounds; vertical pairs weigh more so seeds line up in columns.
     const pairs = [];
     pos.forEach(([x1, y1], i) => pos.forEach(([x2, y2], j) => {
@@ -56,10 +61,23 @@ const LAYOUTS = (() => {
       const dx = Math.abs(x1 - x2), dy = Math.abs(y1 - y2);
       if (Math.hypot(dx, dy) <= 1.6) pairs.push([i, j, dy > dx ? 2 : 1]);
     }));
-    return { id, pos, syms, order, pairs, slots: pos.length };
+    return { id, kind, rot, pos, syms, symIds, order, pairs, slots: pos.length };
   };
-  return { square: build("square", square, sqSym), hex: build("hex", hex, hexSym) };
+  const out = { square: build("square", "square", square) };
+  let pos = hex0;
+  for (const deg of [0, 90, 180, 270]) {
+    out[`hex${deg}`] = build(`hex${deg}`, "hex", pos, deg);
+    pos = pos.map(ROT_CW);
+  }
+  // Turning a hex tile 90° clockwise: where each mound of one turn lands in the next.
+  for (const deg of [0, 90, 180, 270]) {
+    const cur = out[`hex${deg}`], next = out[`hex${(deg + 90) % 360}`];
+    cur.rotNext = permFor(cur.pos, ROT_CW, next.pos);
+  }
+  return out;
 })();
+// Links made before the hex layout had turns used "hex".
+const layoutId = (id) => (id === "hex" ? "hex0" : LAYOUTS[id] ? id : null);
 let LAY = LAYOUTS.square;
 let SLOTS = LAY.slots;
 function setLayout(id) {
@@ -273,7 +291,9 @@ function generate(parts, m, quick = false) {
   // mirrored), so the layout is easy to copy in game. Only fall back to the shuffling
   // optimizer when no tidy pattern completes as many families.
   const orders = permutations(parts).slice(0, 24);
-  const [, LR, TB] = LAY.syms;
+  // Mirrors the layout allows (the hex pattern only mirrors one way).
+  const LR = LAY.syms[LAY.symIds.indexOf(1)], TB = LAY.syms[LAY.symIds.indexOf(2)];
+  const mirrors = ["none", LR && "cols", TB && "rows", LR && TB && "both"].filter(Boolean);
   let best = null;
   for (const order of orders) {
     const list = [];
@@ -285,7 +305,7 @@ function generate(parts, m, quick = false) {
       // As drawn first (seeds in columns: easier to plant in game), then turned/mirrored.
       for (const perm of LAY.syms) {
         const tile = permuteTile(base, perm);
-        for (const mirror of ["none", "cols", "rows", "both"]) {
+        for (const mirror of mirrors) {
           state.tiles = state.tiles.map((_, t) => {
             const tr = Math.floor(t / state.cols), tc = t % state.cols;
             let tl = tile;
@@ -453,12 +473,23 @@ function withFarm(rows, cols, fn) {
 // Families only depend on how many of each seed a tile holds (and on the mound
 // layout), not on which seeds.
 const mixSig = (parts, m) => parts.map((p) => p.k * m).sort((a, b) => b - a).join("-");
+// Every rows×cols up to 4×4, both ways round (the hex pattern isn't the same turned).
 const FIT_SIZES = [];
-for (let r = 1; r <= 4; r++) for (let c = r; c <= 4; c++) FIT_SIZES.push([r, c]);
-const FIT_KEY = "dst-giant-planner-fits-v2";
+for (let r = 1; r <= 4; r++) for (let c = 1; c <= 4; c++) FIT_SIZES.push([r, c]);
+const FIT_KEY = "dst-giant-planner-fits-v3";
 const fitStore = (() => {
-  const base = { square: {}, hex: {} };
-  if (typeof FITS === "object") for (const k in base) Object.assign(base[k], FITS[k] || {});
+  const base = Object.fromEntries(Object.keys(LAYOUTS).map((k) => [k, {}]));
+  const turn = (list) => list.map((s) => s.split("x").reverse().join("x"));
+  const both = (list) => [...new Set([...list, ...turn(list)])];
+  const F = typeof FITS === "object" ? FITS : {};
+  // The square grid looks the same turned, so its table lists each size once.
+  for (const [sig, l] of Object.entries(F.square || {})) base.square[sig] = both(l);
+  // hex180 is hex0 upside down and hex90/hex270 are hex0 turned, so families work the
+  // same with rows and columns swapped.
+  for (const [sig, l] of Object.entries(F.hex0 || {})) {
+    base.hex0[sig] = l.slice(); base.hex180[sig] = l.slice();
+    base.hex90[sig] = turn(l); base.hex270[sig] = turn(l);
+  }
   try {
     const own = JSON.parse(localStorage.getItem(FIT_KEY) || "{}");
     for (const k in base) Object.assign(base[k], own[k] || {});
@@ -489,12 +520,12 @@ function fitsFor(sig) {
   }
   return fitCache[sig].map((s) => s.split("x").map(Number));
 }
-// The five sizes nearest the current farm, smallest first, turned to match its orientation.
+// The five sizes nearest the current farm, smallest first; same shape (wide/tall) preferred.
 function fitsNear(sig) {
-  const area = state.rows * state.cols, tall = state.rows > state.cols;
+  const area = state.rows * state.cols, shape = Math.sign(state.cols - state.rows);
+  const off = ([r, c]) => (Math.sign(c - r) === shape || r === c ? 0 : 1);
   return fitsFor(sig)
-    .map(([r, c]) => (tall ? [c, r] : [r, c]))
-    .sort((a, b) => Math.abs(a[0] * a[1] - area) - Math.abs(b[0] * b[1] - area) || a[0] * a[1] - b[0] * b[1])
+    .sort((a, b) => Math.abs(a[0] * a[1] - area) - Math.abs(b[0] * b[1] - area) || off(a) - off(b) || a[0] * a[1] - b[0] * b[1])
     .slice(0, 5)
     .sort((a, b) => a[0] * a[1] - b[0] * b[1] || a[0] - b[0]);
 }
@@ -512,7 +543,7 @@ function tilePatterns() {
     if (!tile.some(Boolean)) return null;
     for (let p = 0; p < refs.length; p++) {
       for (let s = 0; s < LAY.syms.length; s++)
-        if (tileKey(transformTile(refs[p], s)) === tileKey(tile)) return { letter: patLetter(p), sym: s };
+        if (tileKey(transformTile(refs[p], s)) === tileKey(tile)) return { letter: patLetter(p), sym: LAY.symIds[s] };
     }
     refs.push(tile.slice());
     return { letter: patLetter(refs.length - 1), sym: 0 };
@@ -540,7 +571,7 @@ function decode(str) {
   if (lang === "en" || lang === "pt") state.lang = lang;
   if (CVD_TYPES.includes(cvd)) state.cvd = cvd;
   const rows = +r, cols = +c;
-  const lay = LAYOUTS[layout] ? layout : "square";
+  const lay = layoutId(layout) || "square";
   if (!SEASONS.some((s) => s.id === season) || !(rows >= 1 && rows <= MAX_SIDE && cols >= 1 && cols <= MAX_SIDE)) return false;
   if (!cells || cells.length !== rows * cols * LAYOUTS[lay].slots) return false;
   setLayout(lay);
@@ -787,18 +818,45 @@ function renderLayoutSwitch() {
   box.innerHTML = "";
   box.setAttribute("aria-label", tr.layoutLabel);
   box.title = tr.layoutLabel;
-  for (const id of ["square", "hex"]) {
-    const b = el("button", `seg${state.layout === id ? " on" : ""}`, `${id === "hex" ? "⬡" : "▦"} ${tr.layoutNames[id]}`);
+  for (const kind of ["square", "hex"]) {
+    const on = LAY.kind === kind;
+    const b = el("button", `seg${on ? " on" : ""}`, `${kind === "hex" ? "⬡" : "▦"} ${tr.layoutNames[kind]}`);
     b.setAttribute("role", "radio");
-    b.setAttribute("aria-checked", state.layout === id);
-    b.title = tr.layoutTips[id];
-    b.onclick = () => changeLayout(id);
+    b.setAttribute("aria-checked", on);
+    b.title = tr.layoutTips[kind];
+    b.onclick = () => changeLayout(kind === "hex" ? "hex0" : "square");
     box.append(b);
   }
+  // The hex pattern isn't symmetric: turn it to match how the soil was tilled.
+  if (LAY.kind !== "hex") return;
+  const rot = el("button", "seg rot", `<i class="hexmini">${hexMiniSvg()}</i>↻`);
+  rot.title = tr.rotateTitle(LAY.rot);
+  rot.setAttribute("aria-label", rot.title);
+  rot.onclick = rotateHex;
+  box.append(rot);
+}
+// Small picture of the current hex turn, for the rotate button.
+function hexMiniSvg() {
+  if (LAY.kind !== "hex") return "";
+  const dots = LAY.pos.map(([x, y]) => `<circle cx="${x}" cy="${y}" r=".38"/>`).join("");
+  return `<svg viewBox="0 0 4 4" width="24" height="24" aria-hidden="true"><rect x=".1" y=".1" width="3.8" height="3.8" rx=".4" fill="none" stroke="currentColor" stroke-width=".25"/><g fill="currentColor">${dots}</g></svg>`;
+}
+// Turn every hex tile 90° clockwise; plants turn with their tile.
+function rotateHex() {
+  if (LAY.kind !== "hex") return;
+  remember();
+  const perm = LAY.rotNext;
+  const next = `hex${(LAY.rot + 90) % 360}`;
+  const tiles = state.tiles.map((t) => { const out = Array(LAYOUTS[next].slots).fill(null); t.forEach((id, i) => { if (id) out[perm[i]] = id; }); return out; });
+  setLayout(next);
+  state.tiles = tiles;
+  buildNeighbors();
+  lastGen = null;
+  renderAll();
 }
 // Each tile keeps its seeds, re-placed in the new mounds in planting order.
 function changeLayout(id) {
-  if (id === state.layout) return;
+  if (id === state.layout || LAYOUTS[id].kind === LAY.kind) return;
   remember();
   const lists = state.tiles.map((t) => LAY.order.map((i) => t[i]).filter(Boolean));
   setLayout(id);
@@ -847,10 +905,10 @@ function renderFarm() {
       tag = el("span", "ptag", `${pat.letter}${pat.sym ? ` <i>${SYM_ICONS[pat.sym]}</i>` : ""}`);
       tag.title = tr.patternTitle(pat.letter, tr.symNames[pat.sym]);
     }
-    const slots = el("div", `slots ${state.layout}`);
+    const slots = el("div", `slots ${LAY.kind}`);
     tile.forEach((id, i) => {
       const s = el("button", "slot");
-      if (state.layout === "hex") placeMound(s, i);
+      if (LAY.kind === "hex") placeMound(s, i);
       s.setAttribute("aria-label", id ? cropName(id) : tr.emptyMound);
       if (id) {
         const p = byG.get(t * SLOTS + i);
@@ -1075,20 +1133,20 @@ function renderGuide() {
   const cur = el("div", "guide-cur");
   cur.append(el("div", "guide-where", `<b>${tr.guideTile(pos + 1, filled.length, tr0, tc0)}</b><br>` +
     tr.guidePattern(pat.letter, pat.sym ? tr.symNames[pat.sym] : "")));
-  const grid = el("div", `guide-tile ${state.layout}`);
+  const grid = el("div", `guide-tile ${LAY.kind}`);
   let n = 0;
   const order = new Map();
   LAY.order.forEach((i) => { if (tile[i]) order.set(i, ++n); });
   tile.forEach((id, i) => {
     const g = el("div", "gslot", id ? `${cropIcon(id, 40)}<b>${order.get(i)}</b>` : "");
-    if (state.layout === "hex") placeMound(g, i);
+    if (LAY.kind === "hex") placeMound(g, i);
     grid.append(g);
   });
   cur.append(grid);
   const counts = {};
   tile.forEach((id) => id && (counts[id] = (counts[id] || 0) + 1));
   cur.append(el("div", "counts", Object.entries(counts).map(([id, k]) => `<span>${cropIcon(id, 20)}${cropName(id)} ×${k}</span>`).join("")));
-  cur.append(el("p", "muted", state.layout === "hex" ? tr.guideOrderHex : tr.guideOrder));
+  cur.append(el("p", "muted", LAY.kind === "hex" ? tr.guideOrderHex : tr.guideOrder));
   body.append(cur);
   dlg.append(body);
 
@@ -1149,7 +1207,7 @@ async function exportPng() {
   const FLAG = { ok: [v("--st-ok"), "✓"], fam: [v("--st-fam"), "!"], nut: [v("--st-nut"), "−"], sea: [v("--st-sea"), "✱"] };
 
   // S: mound size; IW: inner tile width (the 4×4 units). Hex mounds are closer, so the tile is wider.
-  const hex = state.layout === "hex";
+  const hex = LAY.kind === "hex";
   const S = hex ? 42 : 46, IW = hex ? 184 : 146, P = 8, TW = IW + 2 * P, TH = TW + 20, GAP = 4, M = 26, HEAD = 84, FOOT = 34;
   const W = Math.max(M * 2 + state.cols * TW + (state.cols - 1) * GAP, 620);
   const H = HEAD + state.rows * TH + (state.rows - 1) * GAP + FOOT + M;
@@ -1174,7 +1232,7 @@ async function exportPng() {
   ctx.font = '17px "Patrick Hand", cursive';
   ctx.fillStyle = "#5c4530";
   ctx.fillText(tr.pngSub(seasonName(state.season), state.rows, state.cols, ready, plants.length) +
-    ` · ${tr.layoutNames[state.layout]}`, M, 64);
+    ` · ${tr.layoutNames[LAY.kind]}${hex ? ` ${LAY.rot}°` : ""}`, M, 64);
 
   // Season badge in the top-right corner, so readers see at once which season the plan is for.
   const art = await svgImage(seasonArtSvg(state.season));

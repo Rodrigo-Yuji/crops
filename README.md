@@ -7,7 +7,7 @@ A no-login web tool to plan Don't Starve Together farms that grow **giant crops 
 ## Features
 
 - **Editable farm:** a grid of soil tiles (up to 8×8). Pick a seed and click or drag; right-click erases.
-- **Two mound layouts:** square (3×3 = 9 mounds per tile) or hexagonal (rows of 3-4-3 in a zigzag = 10 mounds, the most before overcrowding). The switch sits under Save image; combos, generator, guide, image and link all follow it.
+- **Two mound layouts:** square (3×3 = 9 mounds per tile) or hexagonal (the game's 2-3-2-3 zigzag rows = 10 mounds, the most before overcrowding). The hex pattern is not symmetric, so a ↻ button turns it 90° at a time to match how the soil was tilled. The switch sits under Save image; combos, generator, size table, guide, image and link all follow it.
 - **Seed table** with each crop's Growth Formula / Compost / Manure use per stage, side by side.
 - **Nutrients:** not distance-based. Each tile has its own pool, shared only by the plants on it; a plant is flagged when a nutrient it consumes is short on its tile. The whole farm also gets a running total.
 - **Undo / redo** buttons beside the farm (also Ctrl+Z / Ctrl+Y).
