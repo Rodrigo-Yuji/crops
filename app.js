@@ -388,7 +388,40 @@ const nutSpan = (v, label) => `<span class="${cls(v)}">${label}${sign(v)}</span>
 const seasonList = (c) => c.seasons.map(seasonName).join(", ");
 const FLAG_CLASS = { sea: "sea", nut: "nut", fam: "fam", crowd: "nut" };
 
+// ---------- Seasonal backdrop ----------
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pickOne = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const LEAF_COLORS = ["#c0561a", "#d98a1f", "#a8321c", "#8a5a1e", "#c9a227"];
+const leafSvg = (s, c) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}"><path d="M12 2C6 6 4 12 6 18c2 3 4 4 6 4s4-1 6-4c2-6 0-12-6-16Z" fill="${c}"/><path d="M12 4v18M12 10l-4-3M12 14l4-3M12 18l-4-3" stroke="rgba(0,0,0,.35)" stroke-width="1.2" fill="none"/></svg>`;
+const snowSvg = (s) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}"><g stroke="#5f7f9c" stroke-width="1.8" stroke-linecap="round" fill="none">${[0, 60, 120].map((a) => `<g transform="rotate(${a} 12 12)"><path d="M12 2v20M12 5l-2.5-2.5M12 5l2.5-2.5M12 19l-2.5 2.5M12 19l2.5 2.5"/></g>`).join("")}</g></svg>`;
+
+function renderSeasonFx() {
+  const box = $("season-fx");
+  if (box.dataset.season === state.season) return;
+  box.dataset.season = state.season;
+  box.innerHTML = "";
+  const conf = {
+    autumn: { n: 16, make: () => leafSvg(Math.round(rnd(14, 26)), pickOne(LEAF_COLORS)), dur: [9, 16], sway: [20, 60] },
+    winter: { n: 28, make: () => snowSvg(Math.round(rnd(8, 18))), dur: [10, 20], sway: [10, 35] },
+    spring: { n: 45, make: () => "", dur: [0.7, 1.3], sway: [0, 0] },
+    summer: { n: 22, make: () => "", dur: [8, 15], sway: [15, 45] },
+  }[state.season];
+  for (let i = 0; i < conf.n; i++) {
+    const p = el("span", "p", conf.make());
+    const dur = rnd(...conf.dur);
+    p.style.left = `${rnd(-2, 100)}%`;
+    p.style.animationDuration = `${dur}s`;
+    p.style.animationDelay = `${-rnd(0, dur)}s`; // start mid-flight so the panel is never empty
+    p.style.setProperty("--sway", `${rnd(...conf.sway) * (Math.random() < 0.5 ? -1 : 1)}px`);
+    p.style.setProperty("--len", `${Math.round(rnd(12, 26))}px`);
+    p.style.setProperty("--size", `${Math.round(rnd(7, 13))}px`);
+    p.style.setProperty("--rest", `${rnd(0, 95)}%`);
+    box.append(p);
+  }
+}
+
 function renderSeasons() {
+  renderSeasonFx();
   const box = $("seasons");
   box.innerHTML = "";
   for (const s of SEASONS) {

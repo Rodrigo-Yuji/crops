@@ -196,6 +196,63 @@ button.small { padding: 2px 12px; font-size: 15px; }
 .dot.nut, .flag.nut { background: var(--st-nut); } .dot.nut::after, .flag.nut::after { content: "−"; font-size: 14px; }
 .dot.sea, .flag.sea { background: var(--st-sea); } .dot.sea::after, .flag.sea::after { content: "✱"; font-size: 10px; }
 
+/* Seasonal backdrop inside the farm panel: faint, behind everything, never clickable. */
+.farm-wrap > *:not(.season-fx) { position: relative; z-index: 1; }
+.season-fx {
+  position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+  border-radius: inherit; opacity: .28;
+}
+.season-fx .p { position: absolute; top: -8%; will-change: top, transform; animation-iteration-count: infinite; animation-timing-function: linear; }
+.season-fx svg { display: block; }
+
+.season-fx[data-season="autumn"] .p { animation-name: fx-leaf; }
+@keyframes fx-leaf {
+  0%   { top: -8%;  transform: translateX(0) rotate(0deg); }
+  25%  { transform: translateX(var(--sway)) rotate(90deg); }
+  50%  { transform: translateX(0) rotate(180deg); }
+  75%  { transform: translateX(calc(var(--sway) * -1)) rotate(270deg); }
+  100% { top: 104%; transform: translateX(0) rotate(360deg); }
+}
+
+.season-fx[data-season="winter"] .p { animation-name: fx-snow; }
+@keyframes fx-snow {
+  0%   { top: -6%;  transform: translateX(0) rotate(0deg); }
+  50%  { transform: translateX(var(--sway)) rotate(60deg); }
+  100% { top: 104%; transform: translateX(0) rotate(120deg); }
+}
+
+.season-fx[data-season="spring"] { opacity: .32; }
+.season-fx[data-season="spring"] .p {
+  width: 1.6px; height: var(--len); border-radius: 2px; animation-name: fx-rain;
+  background: linear-gradient(transparent, #3f6f9a);
+}
+@keyframes fx-rain {
+  0%   { top: -10%; transform: translateX(0) rotate(12deg); }
+  100% { top: 105%; transform: translateX(-60px) rotate(12deg); }
+}
+
+/* Summer: warm haze from above and dry embers/pollen drifting up. */
+.season-fx[data-season="summer"] {
+  opacity: .4;
+  background: radial-gradient(ellipse 70% 45% at 85% -5%, rgba(240,150,40,.6), transparent 70%);
+}
+.season-fx[data-season="summer"] .p {
+  top: auto; bottom: -4%; border-radius: 50%; width: var(--size); height: var(--size);
+  background: radial-gradient(circle, #e8741a 0 38%, rgba(214,90,20,.55) 58%, transparent 72%);
+  animation-name: fx-ember; animation-timing-function: ease-in-out;
+}
+@keyframes fx-ember {
+  0%   { bottom: -4%;  transform: translateX(0);                opacity: 0; }
+  15%  { opacity: 1; }
+  50%  { transform: translateX(var(--sway)); }
+  85%  { opacity: .8; }
+  100% { bottom: 100%; transform: translateX(calc(var(--sway) * -.5)); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .season-fx .p { animation: none !important; top: var(--rest) !important; bottom: auto !important; }
+}
+
 /* Farm size steppers */
 .size-bar {
   display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-top: 10px;
