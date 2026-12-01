@@ -3,7 +3,7 @@
 // Right after a deploy the browser may still hold the previous index.html. If this
 // script finds an older page around it, reload once with a fresh URL to fetch the new one.
 (() => {
-  const needed = ["farm-stats", "cvd", "lang-switch", "btn-undo", "focus-picker", "size-tiles", "next-season", "guide"];
+  const needed = ["farm-stats", "cvd", "lang-switch", "btn-undo", "focus-picker", "size-tiles", "next-season", "guide", "layout-switch"];
   if (needed.every((id) => document.getElementById(id))) return;
   const KEY = "dst-planner-reloaded";
   if (sessionStorage.getItem(KEY)) return;
@@ -18,10 +18,59 @@ sessionStorage.removeItem("dst-planner-reloaded");
 // ---------- State ----------
 const STORE_KEY = "dst-giant-planner-v1";
 const MAX_SIDE = 8;
-const SLOTS = RULES.slotsPerSide * RULES.slotsPerSide; // 9
+// ---------- Mound layouts ----------
+// Positions are in game units inside one 4×4 tile (x right, y down).
+// square: 3×3 grid (9 mounds). hex: rows of 3-4-3 in a zigzag (10 mounds, the
+// most a tile holds before overcrowding).
+const LAYOUTS = (() => {
+  const U = RULES.tileUnits, a = U / 3;
+  const square = [];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) square.push([(c + 0.5) * a, (r + 0.5) * a]);
+  const hex = [
+    [2 - a, 2 - a], [2, 2 - a], [2 + a, 2 - a],
+    [0.5, 2], [1.5, 2], [2.5, 2], [3.5, 2],
+    [2 - a, 2 + a], [2, 2 + a], [2 + a, 2 + a],
+  ];
+  // Symmetries as permutations: out[perm[i]] = tile[i]. The first four (as drawn,
+  // mirror left-right, mirror top-bottom, turn 180°) mean the same in both layouts.
+  const sqSym = [
+    (r, c) => [r, c], (r, c) => [r, 2 - c], (r, c) => [2 - r, c], (r, c) => [2 - r, 2 - c],
+    (r, c) => [c, r], (r, c) => [c, 2 - r], (r, c) => [2 - c, r], (r, c) => [2 - c, 2 - r],
+  ].map((f) => Array.from({ length: 9 }, (_, i) => { const [r, c] = f(Math.floor(i / 3), i % 3); return r * 3 + c; }));
+  const hexSym = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    [2, 1, 0, 6, 5, 4, 3, 9, 8, 7],
+    [7, 8, 9, 3, 4, 5, 6, 0, 1, 2],
+    [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
+  ];
+  const build = (id, pos, syms) => {
+    // Planting / tidy-fill order: column by column (the three column bands of the
+    // tile; in hex the middle one holds 4 mounds), top to bottom, then left to right.
+    const band = (x) => Math.min(2, Math.max(0, Math.round(x / a - 0.5)));
+    const order = pos.map((_, i) => i).sort((i, j) =>
+      band(pos[i][0]) - band(pos[j][0]) || pos[i][1] - pos[j][1] || pos[i][0] - pos[j][0]);
+    // Neighbouring mounds; vertical pairs weigh more so seeds line up in columns.
+    const pairs = [];
+    pos.forEach(([x1, y1], i) => pos.forEach(([x2, y2], j) => {
+      if (j <= i) return;
+      const dx = Math.abs(x1 - x2), dy = Math.abs(y1 - y2);
+      if (Math.hypot(dx, dy) <= 1.6) pairs.push([i, j, dy > dx ? 2 : 1]);
+    }));
+    return { id, pos, syms, order, pairs, slots: pos.length };
+  };
+  return { square: build("square", square, sqSym), hex: build("hex", hex, hexSym) };
+})();
+let LAY = LAYOUTS.square;
+let SLOTS = LAY.slots;
+function setLayout(id) {
+  state.layout = id;
+  LAY = LAYOUTS[id];
+  SLOTS = LAY.slots;
+}
 
 const state = {
   season: "autumn",
+  layout: "square",
   rows: 2,
   cols: 2,
   tiles: [], // tiles[t][i] = crop id or null
@@ -45,39 +94,27 @@ function resizeTiles(rows, cols) {
 }
 
 // ---------- Geometry ----------
-let neighbors = [];  // per global mound index (t*9+i): mounds within the family radius
-let nearTiles = [];  // per global mound index: tiles within the nutrient radius
+let neighbors = [];  // per global mound index (t*SLOTS+i): mounds within the family radius
 
 function slotXY(t, i) {
-  const s = RULES.tileUnits / RULES.slotsPerSide;
   const tr = Math.floor(t / state.cols), tc = t % state.cols;
-  return [tc * RULES.tileUnits + (i % 3 + 0.5) * s, tr * RULES.tileUnits + (Math.floor(i / 3) + 0.5) * s];
+  const [x, y] = LAY.pos[i];
+  return [tc * RULES.tileUnits + x, tr * RULES.tileUnits + y];
 }
 
 function buildNeighbors() {
   const n = state.tiles.length * SLOTS;
   const pos = [];
   for (let g = 0; g < n; g++) pos.push(slotXY(Math.floor(g / SLOTS), g % SLOTS));
-  // Inclusive: mounds exactly 1 tile (4 units) apart count.
+  // Inclusive: mounds exactly 1 tile (4 units) apart count. Family is a distance
+  // check, so it works across tile borders.
   const famR2 = (RULES.familyRadius + 0.01) ** 2;
-  const nutR2 = (RULES.nutrientRadius + 0.01) ** 2;
-  const U = RULES.tileUnits;
   neighbors = pos.map(([x, y], g) => {
     const list = [];
     for (let h = 0; h < n; h++) {
       if (h === g) continue;
       const dx = pos[h][0] - x, dy = pos[h][1] - y;
       if (dx * dx + dy * dy <= famR2) list.push(h);
-    }
-    return list;
-  });
-  nearTiles = pos.map(([x, y]) => {
-    const list = [];
-    for (let t = 0; t < state.tiles.length; t++) {
-      const x0 = (t % state.cols) * U, y0 = Math.floor(t / state.cols) * U;
-      const dx = Math.max(x0 - x, 0, x - (x0 + U));
-      const dy = Math.max(y0 - y, 0, y - (y0 + U));
-      if (dx * dx + dy * dy <= nutR2) list.push(t);
     }
     return list;
   });
@@ -104,17 +141,17 @@ function analyze() {
     const g = t * SLOTS + i;
     let fam = 1;
     for (const h of neighbors[g]) if (cropAt(h) === id) fam++;
-    const pool = [0, 0, 0];
-    const poolTiles = nearTiles[g];
-    for (const pt of poolTiles) tiles[pt].sum.forEach((v, k) => (pool[k] += v));
+    // Nutrients are not distance-based: each tile is its own pool, shared only by
+    // the plants on that tile.
+    const pool = tiles[t].sum;
     const crop = CROP_BY_ID[id];
     const issues = [];
     if (!crop.seasons.includes(state.season)) issues.push("sea");
-    // A plant only suffers when a nutrient it consumes is short in its range.
+    // A plant only suffers when a nutrient it consumes is short on its tile.
     if (crop.n.some((v, k) => v < 0 && pool[k] < 0)) { issues.push("nut"); tiles[t].plantDeficit = true; }
     if (fam < RULES.familyMin) issues.push("fam");
     if (tiles[t].crowded) issues.push("crowd");
-    plants.push({ g, t, i, id, fam, pool, poolTiles: poolTiles.length, issues });
+    plants.push({ g, t, i, id, fam, pool, issues });
   }));
   return { tiles, plants, total };
 }
@@ -176,7 +213,12 @@ const CLASSES = (() => {
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 
-const ALL_COMBOS = (() => {
+// All balanced mixes that fit in one tile of `cap` mounds (9 square, 10 hexagonal).
+const comboCache = {};
+function combosFor(cap) {
+  return (comboCache[cap] ??= buildCombos(cap));
+}
+function buildCombos(SLOTS) {
   const out = [];
   const K = CLASSES.length;
   const tryCounts = (idx) => {
@@ -203,14 +245,14 @@ const ALL_COMBOS = (() => {
       for (let c = b + 1; c < K; c++) tryCounts([a, b, c]);
     }
   return out;
-})();
+}
 
 function inSeason(id) { return CROP_BY_ID[id].seasons.includes(state.season); }
 
 // Combinations that include the chosen seed, using only in-season companions.
 function companionsFor(focusId) {
   const focusCls = CLASSES.findIndex((c) => c.members.includes(focusId));
-  return ALL_COMBOS
+  return combosFor(SLOTS)
     .filter((parts) => parts.some((p) => p.cls === focusCls))
     .map((parts) => parts.map((p) => ({
       ...p,
@@ -231,33 +273,31 @@ function generate(parts, m, quick = false) {
   // mirrored), so the layout is easy to copy in game. Only fall back to the shuffling
   // optimizer when no tidy pattern completes as many families.
   const orders = permutations(parts).slice(0, 24);
+  const [, LR, TB] = LAY.syms;
   let best = null;
   for (const order of orders) {
     const list = [];
     order.forEach((p) => { for (let q = 0; q < p.k * m; q++) list.push(p.id); });
     // Partial tiles may start at the far corner, so with mirroring the last (rarest)
     // plants of four tiles meet where those tiles touch.
-    for (const start of [...new Set([0, SLOTS - list.length])])
-    for (const byRow of [false, true]) // columns first: easier to plant in game
-      for (const mirror of ["none", "axis", "both"]) {
-        state.tiles = state.tiles.map((_, t) => {
-          const tile = emptyTile();
-          const tr = Math.floor(t / state.cols), tc = t % state.cols;
-          list.forEach((id, idx) => {
-            const q = idx + start;
-            let row = Math.floor(q / 3), col = q % 3;
-            if (!byRow) [row, col] = [col, row];
-            const flipRow = tr % 2 === 1 && (mirror === "both" || (mirror === "axis" && byRow));
-            const flipCol = tc % 2 === 1 && (mirror === "both" || (mirror === "axis" && !byRow));
-            if (flipRow) row = 2 - row;
-            if (flipCol) col = 2 - col;
-            tile[row * 3 + col] = id;
+    for (const start of [...new Set([0, SLOTS - list.length])]) {
+      const base = tidyFill(list, start);
+      // As drawn first (seeds in columns: easier to plant in game), then turned/mirrored.
+      for (const perm of LAY.syms) {
+        const tile = permuteTile(base, perm);
+        for (const mirror of ["none", "cols", "rows", "both"]) {
+          state.tiles = state.tiles.map((_, t) => {
+            const tr = Math.floor(t / state.cols), tc = t % state.cols;
+            let tl = tile;
+            if (tc % 2 === 1 && (mirror === "cols" || mirror === "both")) tl = permuteTile(tl, LR);
+            if (tr % 2 === 1 && (mirror === "rows" || mirror === "both")) tl = permuteTile(tl, TB);
+            return tl.slice();
           });
-          return tile;
-        });
-        const done = familiesComplete();
-        if (!best || done > best.done) best = { done, tiles: state.tiles.map((x) => x.slice()) };
+          const done = familiesComplete();
+          if (!best || done > best.done) best = { done, tiles: state.tiles.map((x) => x.slice()) };
+        }
       }
+    }
   }
   state.tiles = best.tiles.map((x) => x.slice());
   const total = countPlants();
@@ -275,26 +315,28 @@ function generate(parts, m, quick = false) {
   }
 }
 
-const SYMS = [
-  (r, c) => [r, c], (r, c) => [r, 2 - c], (r, c) => [2 - r, c], (r, c) => [2 - r, 2 - c],
-  (r, c) => [c, r], (r, c) => [c, 2 - r], (r, c) => [2 - c, r], (r, c) => [2 - c, 2 - r],
-];
+// Seeds placed in column order (left to right, top to bottom), from a starting mound.
+function tidyFill(list, start) {
+  const tile = emptyTile();
+  list.forEach((id, idx) => { tile[LAY.order[idx + start]] = id; });
+  return tile;
+}
+function permuteTile(tile, perm) {
+  const out = emptyTile();
+  tile.forEach((id, i) => { if (id) out[perm[i]] = id; });
+  return out;
+}
 
 function tidyVariants(parts, m, startTiles, quick = false) {
   // All tidy layouts of one tile: seeds grouped in columns, any starting slot,
-  // under every rotation/mirror.
+  // under every turn/mirror the layout allows.
   const index = new Map();
   const temps = [];
   const add = (tile) => {
     const key = tile.map((x) => x || ".").join(",");
     if (index.has(key)) return index.get(key);
     let tidyScore = 0;
-    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
-      const id = tile[r * 3 + c];
-      if (!id) continue;
-      if (r < 2 && tile[(r + 1) * 3 + c] === id) tidyScore += 2;
-      if (c < 2 && tile[r * 3 + c + 1] === id) tidyScore += 1;
-    }
+    for (const [i, j, w] of LAY.pairs) if (tile[i] && tile[i] === tile[j]) tidyScore += w;
     index.set(key, temps.length);
     temps.push({ tile, tidyScore });
     return temps.length - 1;
@@ -302,16 +344,10 @@ function tidyVariants(parts, m, startTiles, quick = false) {
   for (const order of permutations(parts).slice(0, 24)) {
     const list = [];
     order.forEach((p) => { for (let q = 0; q < p.k * m; q++) list.push(p.id); });
-    for (let start = 0; start <= SLOTS - list.length; start++)
-      for (const sym of SYMS) {
-        const tile = emptyTile();
-        list.forEach((id, idx) => {
-          const q = idx + start;
-          const [r, c] = sym(q % 3, Math.floor(q / 3));
-          tile[r * 3 + c] = id;
-        });
-        add(tile);
-      }
+    for (let start = 0; start <= SLOTS - list.length; start++) {
+      const base = tidyFill(list, start);
+      for (const perm of LAY.syms) add(permuteTile(base, perm));
+    }
   }
 
   const T = state.tiles.length, R = state.rows, C = state.cols;
@@ -404,26 +440,35 @@ function familiesComplete() {
 // ---------- Which farm sizes get every plant giant ----------
 // Run fn on a scratch farm of the given size, then put the real farm back.
 function withFarm(rows, cols, fn) {
-  const saved = { rows: state.rows, cols: state.cols, tiles: state.tiles, nb: neighbors, nt: nearTiles };
+  const saved = { rows: state.rows, cols: state.cols, tiles: state.tiles, nb: neighbors };
   state.rows = rows; state.cols = cols;
   state.tiles = Array.from({ length: rows * cols }, emptyTile);
   buildNeighbors();
   try { return fn(); } finally {
     state.rows = saved.rows; state.cols = saved.cols; state.tiles = saved.tiles;
-    neighbors = saved.nb; nearTiles = saved.nt;
+    neighbors = saved.nb;
   }
 }
 
-// Families only depend on how many of each seed a tile holds, not on which seeds.
+// Families only depend on how many of each seed a tile holds (and on the mound
+// layout), not on which seeds.
 const mixSig = (parts, m) => parts.map((p) => p.k * m).sort((a, b) => b - a).join("-");
 const FIT_SIZES = [];
 for (let r = 1; r <= 4; r++) for (let c = r; c <= 4; c++) FIT_SIZES.push([r, c]);
-const FIT_KEY = "dst-giant-planner-fits-v1";
-const fitCache = (() => {
-  const base = typeof FITS === "object" ? { ...FITS } : {};
-  try { Object.assign(base, JSON.parse(localStorage.getItem(FIT_KEY) || "{}")); } catch {}
+const FIT_KEY = "dst-giant-planner-fits-v2";
+const fitStore = (() => {
+  const base = { square: {}, hex: {} };
+  if (typeof FITS === "object") for (const k in base) Object.assign(base[k], FITS[k] || {});
+  try {
+    const own = JSON.parse(localStorage.getItem(FIT_KEY) || "{}");
+    for (const k in base) Object.assign(base[k], own[k] || {});
+  } catch {}
   return base;
 })();
+const fitCache = new Proxy({}, {
+  get: (_, sig) => fitStore[state.layout][sig],
+  set: (_, sig, v) => { fitStore[state.layout][sig] = v; return true; },
+});
 
 function computeFits(sig) {
   const counts = sig.split("-").map(Number);
@@ -438,7 +483,7 @@ function fitsFor(sig) {
     fitCache[sig] = computeFits(sig);
     try {
       const own = JSON.parse(localStorage.getItem(FIT_KEY) || "{}");
-      own[sig] = fitCache[sig];
+      (own[state.layout] ??= {})[sig] = fitCache[sig];
       localStorage.setItem(FIT_KEY, JSON.stringify(own));
     } catch {}
   }
@@ -457,14 +502,7 @@ function fitsNear(sig) {
 // ---------- Tile patterns (for copying in game) ----------
 // Tiles that are the same layout turned or mirrored share a letter.
 const SYM_ICONS = ["", "⇋", "⇅", "↻180°", "↻90° ⇋", "↻90°", "↺90°", "↻90° ⇅"];
-const transformTile = (tile, s) => {
-  const out = emptyTile();
-  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
-    const [nr, nc] = SYMS[s](r, c);
-    out[nr * 3 + nc] = tile[r * 3 + c];
-  }
-  return out;
-};
+const transformTile = (tile, s) => permuteTile(tile, LAY.syms[s]);
 const tileKey = (tile) => tile.map((x) => x || ".").join(",");
 const patLetter = (p) => (p < 26 ? LETTERS[p].toUpperCase() : String(p + 1));
 
@@ -473,7 +511,7 @@ function tilePatterns() {
   return state.tiles.map((tile) => {
     if (!tile.some(Boolean)) return null;
     for (let p = 0; p < refs.length; p++) {
-      for (let s = 0; s < SYMS.length; s++)
+      for (let s = 0; s < LAY.syms.length; s++)
         if (tileKey(transformTile(refs[p], s)) === tileKey(tile)) return { letter: patLetter(p), sym: s };
     }
     refs.push(tile.slice());
@@ -482,8 +520,6 @@ function tilePatterns() {
 }
 // Tags only help when tiles differ; if every tile is the same as drawn, they are noise.
 const showPatternTags = (patterns) => patterns.some((p) => p && (p.letter !== "A" || p.sym));
-// Planting order: column by column, top to bottom.
-const PLANT_ORDER = [0, 3, 6, 1, 4, 7, 2, 5, 8];
 
 
 // ---------- Persistence ----------
@@ -493,18 +529,21 @@ const CVD_KEY = "dst-giant-planner-cvd";
 function encode() {
   const cells = state.tiles.map((t) => t.map((id) => (id ? LETTERS[CROPS.findIndex((c) => c.id === id)] : ".")).join("")).join("");
   // Settings travel in the link too, so a bookmark reopens exactly this view.
-  return `${state.season}~${state.rows}~${state.cols}~${cells}~${state.lang}~${state.cvd}`;
+  return `${state.season}~${state.rows}~${state.cols}~${cells}~${state.lang}~${state.cvd}~${state.layout}`;
 }
 function updateUrl() {
   history.replaceState(null, "", "#" + encodeURIComponent(encode()));
 }
 function decode(str) {
-  const [season, r, c, cells, lang, cvd] = str.split("~");
+  // Older links have no layout field: they are square.
+  const [season, r, c, cells, lang, cvd, layout] = str.split("~");
   if (lang === "en" || lang === "pt") state.lang = lang;
   if (CVD_TYPES.includes(cvd)) state.cvd = cvd;
   const rows = +r, cols = +c;
+  const lay = LAYOUTS[layout] ? layout : "square";
   if (!SEASONS.some((s) => s.id === season) || !(rows >= 1 && rows <= MAX_SIDE && cols >= 1 && cols <= MAX_SIDE)) return false;
-  if (!cells || cells.length !== rows * cols * SLOTS) return false;
+  if (!cells || cells.length !== rows * cols * LAYOUTS[lay].slots) return false;
+  setLayout(lay);
   state.season = season; state.rows = rows; state.cols = cols;
   state.tiles = [];
   for (let t = 0; t < rows * cols; t++) {
@@ -531,8 +570,8 @@ function load() {
 // ---------- Undo / redo ----------
 const undoStack = [], redoStack = [];
 const HISTORY_MAX = 200;
-const snapshot = () => ({ rows: state.rows, cols: state.cols, tiles: state.tiles.map((t) => t.slice()) });
-const sameSnap = (a, b) => a.rows === b.rows && a.cols === b.cols && JSON.stringify(a.tiles) === JSON.stringify(b.tiles);
+const snapshot = () => ({ layout: state.layout, rows: state.rows, cols: state.cols, tiles: state.tiles.map((t) => t.slice()) });
+const sameSnap = (a, b) => a.layout === b.layout && a.rows === b.rows && a.cols === b.cols && JSON.stringify(a.tiles) === JSON.stringify(b.tiles);
 
 // Call before changing the farm; pass a snapshot taken earlier to record that instead.
 function remember(snap = snapshot()) {
@@ -544,10 +583,14 @@ function remember(snap = snapshot()) {
 }
 // Snapshots from "go to next season" also carry the season, so undo brings both back.
 function restore(snap) {
-  const sizeChanged = snap.rows !== state.rows || snap.cols !== state.cols;
+  const layoutChanged = snap.layout !== state.layout;
+  const sizeChanged = layoutChanged || snap.rows !== state.rows || snap.cols !== state.cols;
+  if (layoutChanged) setLayout(snap.layout);
   state.rows = snap.rows; state.cols = snap.cols; state.tiles = snap.tiles.map((t) => t.slice());
   if (sizeChanged) buildNeighbors();
-  if (snap.season && snap.season !== state.season) { state.season = snap.season; renderAll(); }
+  const seasonChanged = snap.season && snap.season !== state.season;
+  if (seasonChanged) state.season = snap.season;
+  if (seasonChanged || layoutChanged) renderAll();
   else renderFarm();
 }
 const counterpart = (snap) => (snap.season ? { ...snapshot(), season: state.season } : snapshot());
@@ -737,6 +780,43 @@ function renderPalette() {
   $("tool-erase").classList.toggle("on", state.tool === "erase");
 }
 
+// ---------- Layout switch (square 3×3 / hexagonal 3-4-3) ----------
+function renderLayoutSwitch() {
+  const tr = T();
+  const box = $("layout-switch");
+  box.innerHTML = "";
+  box.setAttribute("aria-label", tr.layoutLabel);
+  box.title = tr.layoutLabel;
+  for (const id of ["square", "hex"]) {
+    const b = el("button", `seg${state.layout === id ? " on" : ""}`, `${id === "hex" ? "⬡" : "▦"} ${tr.layoutNames[id]}`);
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", state.layout === id);
+    b.title = tr.layoutTips[id];
+    b.onclick = () => changeLayout(id);
+    box.append(b);
+  }
+}
+// Each tile keeps its seeds, re-placed in the new mounds in planting order.
+function changeLayout(id) {
+  if (id === state.layout) return;
+  remember();
+  const lists = state.tiles.map((t) => LAY.order.map((i) => t[i]).filter(Boolean));
+  setLayout(id);
+  let lost = 0;
+  state.tiles = lists.map((l) => { lost += Math.max(0, l.length - SLOTS); return tidyFill(l.slice(0, SLOTS), 0); });
+  buildNeighbors();
+  lastGen = null;
+  renderAll();
+  if (lost) toast(T().layoutLost(lost));
+}
+
+// Hexagonal mounds sit at their real spots inside the 4×4 tile.
+function placeMound(node, i) {
+  const [x, y] = LAY.pos[i];
+  node.style.left = `${(x / RULES.tileUnits) * 100}%`;
+  node.style.top = `${(y / RULES.tileUnits) * 100}%`;
+}
+
 let painting = false;
 let strokeStart = null; // snapshot taken when a paint stroke begins
 function paint(t, i, erase) {
@@ -767,16 +847,17 @@ function renderFarm() {
       tag = el("span", "ptag", `${pat.letter}${pat.sym ? ` <i>${SYM_ICONS[pat.sym]}</i>` : ""}`);
       tag.title = tr.patternTitle(pat.letter, tr.symNames[pat.sym]);
     }
-    const slots = el("div", "slots");
+    const slots = el("div", `slots ${state.layout}`);
     tile.forEach((id, i) => {
       const s = el("button", "slot");
+      if (state.layout === "hex") placeMound(s, i);
       s.setAttribute("aria-label", id ? cropName(id) : tr.emptyMound);
       if (id) {
         const p = byG.get(t * SLOTS + i);
         const flag = p.issues.length ? FLAG_CLASS[p.issues[0]] : "ok";
         s.innerHTML = `${cropIcon(id, 36)}<i class="flag ${flag}"></i>`;
         s.title = tr.familyTip(cropName(id), p.fam, RULES.familyMin) + "\n" +
-          tr.nutrientsInRange(p.poolTiles, L.map((l, k) => l + sign(p.pool[k])).join(" ")) + "\n" +
+          tr.nutrientsOnTile(L.map((l, k) => l + sign(p.pool[k])).join(" ")) + "\n" +
           (p.issues.length ? p.issues.map((x) => "• " + tr.issues[x]).join("\n") : tr.readyTip);
       }
       s.onmousedown = (e) => {
@@ -790,7 +871,7 @@ function renderFarm() {
       slots.append(s);
     });
     box.append(slots);
-    const ti = el("div", "tinfo", L.map((l, k) => nutSpan(info.sum[k], l)).join("") + `<span>${info.count}/9</span>`);
+    const ti = el("div", "tinfo", L.map((l, k) => nutSpan(info.sum[k], l)).join("") + `<span>${info.count}/${SLOTS}</span>`);
     ti.title = tr.tileInfoTitle;
     if (tag) ti.insertBefore(tag, ti.lastChild);
     box.append(ti);
@@ -994,18 +1075,20 @@ function renderGuide() {
   const cur = el("div", "guide-cur");
   cur.append(el("div", "guide-where", `<b>${tr.guideTile(pos + 1, filled.length, tr0, tc0)}</b><br>` +
     tr.guidePattern(pat.letter, pat.sym ? tr.symNames[pat.sym] : "")));
-  const grid = el("div", "guide-tile");
+  const grid = el("div", `guide-tile ${state.layout}`);
   let n = 0;
   const order = new Map();
-  PLANT_ORDER.forEach((i) => { if (tile[i]) order.set(i, ++n); });
+  LAY.order.forEach((i) => { if (tile[i]) order.set(i, ++n); });
   tile.forEach((id, i) => {
-    grid.append(el("div", "gslot", id ? `${cropIcon(id, 40)}<b>${order.get(i)}</b>` : ""));
+    const g = el("div", "gslot", id ? `${cropIcon(id, 40)}<b>${order.get(i)}</b>` : "");
+    if (state.layout === "hex") placeMound(g, i);
+    grid.append(g);
   });
   cur.append(grid);
   const counts = {};
   tile.forEach((id) => id && (counts[id] = (counts[id] || 0) + 1));
   cur.append(el("div", "counts", Object.entries(counts).map(([id, k]) => `<span>${cropIcon(id, 20)}${cropName(id)} ×${k}</span>`).join("")));
-  cur.append(el("p", "muted", tr.guideOrder));
+  cur.append(el("p", "muted", state.layout === "hex" ? tr.guideOrderHex : tr.guideOrder));
   body.append(cur);
   dlg.append(body);
 
@@ -1065,7 +1148,9 @@ async function exportPng() {
   const v = (name) => css.getPropertyValue(name).trim();
   const FLAG = { ok: [v("--st-ok"), "✓"], fam: [v("--st-fam"), "!"], nut: [v("--st-nut"), "−"], sea: [v("--st-sea"), "✱"] };
 
-  const S = 46, G = 4, P = 8, TW = 3 * S + 2 * G + 2 * P, TH = TW + 20, GAP = 4, M = 26, HEAD = 84, FOOT = 34;
+  // S: mound size; IW: inner tile width (the 4×4 units). Hex mounds are closer, so the tile is wider.
+  const hex = state.layout === "hex";
+  const S = hex ? 42 : 46, IW = hex ? 184 : 146, P = 8, TW = IW + 2 * P, TH = TW + 20, GAP = 4, M = 26, HEAD = 84, FOOT = 34;
   const W = Math.max(M * 2 + state.cols * TW + (state.cols - 1) * GAP, 620);
   const H = HEAD + state.rows * TH + (state.rows - 1) * GAP + FOOT + M;
   const scale = 2;
@@ -1088,7 +1173,8 @@ async function exportPng() {
   ctx.fillText(tr.title, M, 40);
   ctx.font = '17px "Patrick Hand", cursive';
   ctx.fillStyle = "#5c4530";
-  ctx.fillText(tr.pngSub(seasonName(state.season), state.rows, state.cols, ready, plants.length), M, 64);
+  ctx.fillText(tr.pngSub(seasonName(state.season), state.rows, state.cols, ready, plants.length) +
+    ` · ${tr.layoutNames[state.layout]}`, M, 64);
 
   // Season badge in the top-right corner, so readers see at once which season the plan is for.
   const art = await svgImage(seasonArtSvg(state.season));
@@ -1111,11 +1197,12 @@ async function exportPng() {
     ctx.strokeStyle = info[t].count ? (info[t].plantDeficit ? v("--bad") : v("--ok")) : "#000";
     ctx.stroke();
     tile.forEach((id, i) => {
-      const cx = x + P + (i % 3) * (S + G) + S / 2, cy = y + P + Math.floor(i / 3) * (S + G) + S / 2;
+      const cx = x + P + (LAY.pos[i][0] / RULES.tileUnits) * IW, cy = y + P + (LAY.pos[i][1] / RULES.tileUnits) * IW;
       ctx.fillStyle = "#5a3e24"; ctx.beginPath(); ctx.arc(cx, cy + 1, S / 2 - 1, 0, 7); ctx.fill();
       ctx.fillStyle = "#1c120a"; ctx.beginPath(); ctx.arc(cx, cy + 2, S / 2 - 7, 0, 7); ctx.fill();
       if (!id) return;
-      if (icons[id]) ctx.drawImage(icons[id], cx - 18, cy - 18, 36, 36);
+      const ic = S - 10;
+      if (icons[id]) ctx.drawImage(icons[id], cx - ic / 2, cy - ic / 2, ic, ic);
       const p = byG.get(t * SLOTS + i);
       const [col, sym] = FLAG[p.issues.length ? FLAG_CLASS[p.issues[0]] : "ok"];
       ctx.fillStyle = col; ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
@@ -1127,7 +1214,7 @@ async function exportPng() {
     const L = tr.nutLetters;
     ctx.fillText(L.map((l, k) => l + sign(info[t].sum[k])).join(" "), x + P, y + TH - 7);
     ctx.textAlign = "right";
-    ctx.fillText(`${info[t].count}/9`, x + TW - P, y + TH - 7);
+    ctx.fillText(`${info[t].count}/${SLOTS}`, x + TW - P, y + TH - 7);
     const pat = patterns[t];
     if (pat && multi) {
       const label = pat.letter + (pat.sym ? " " + SYM_ICONS[pat.sym] : "");
@@ -1257,6 +1344,7 @@ function renderAll() {
   applyStaticText();
   renderLang();
   renderCvd();
+  renderLayoutSwitch();
   renderSeasons();
   renderPalette();
   renderCompanions();

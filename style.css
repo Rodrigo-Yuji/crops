@@ -485,3 +485,28 @@ body[data-cvd="achromatomaly"] .dot.nut, body[data-cvd="achromatomaly"] .flag.nu
   .history button { min-width: 0; padding: 3px 9px; }
   .size-tiles { display: none; }
 }
+/* Mound layout switch (under Save image) */
+.farm-tools { display: grid; grid-template-columns: auto auto; gap: 5px 6px; justify-items: stretch; }
+.layout-switch { grid-column: 2; display: flex; border: 1.5px solid #000; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 0 #000; }
+.layout-switch .seg {
+  flex: 1; border: 0; border-radius: 0; box-shadow: none; padding: 1px 8px; font-size: 13px; white-space: nowrap;
+  background: rgba(43,29,18,.55);
+}
+.layout-switch .seg + .seg { border-left: 1.5px solid #000; }
+.layout-switch .seg.on { background: linear-gradient(#7c5128, var(--wood-2)); color: var(--gold); }
+
+/* Hexagonal tiles: mounds at their real spots inside the 4×4 tile */
+.tile .slots.hex { display: block; position: relative; width: 184px; height: 184px; }
+.slots.hex .slot { position: absolute; width: 42px; height: 42px; transform: translate(-50%, -50%); }
+.slots.hex .slot .ico { width: 32px; height: 32px; }
+.guide-tile.hex { display: block; position: relative; width: 232px; height: 232px; }
+.guide-tile.hex .gslot { position: absolute; width: 52px; height: 52px; transform: translate(-50%, -50%); }
+@media (max-width: 760px) {
+  .tile .slots.hex { width: 148px; height: 148px; }
+  .slots.hex .slot { width: 34px; height: 34px; }
+  .slots.hex .slot .ico { width: 26px; height: 26px; }
+  .guide-tile.hex { width: 200px; height: 200px; }
+  .guide-tile.hex .gslot { width: 44px; height: 44px; }
+  .farm-tools { grid-template-columns: auto auto; }
+}
+@media (max-width: 760px) { .seedtable td.nm small.sz { display: none; } }
