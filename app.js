@@ -910,9 +910,15 @@ function hexOutline(t) {
     const v = pos.filter((p) => Math.abs(key(p) - r) < 0.01).map(along);
     return [Math.min(...v) - h, Math.max(...v) + h];
   });
-  const n = rows.length - 1;
-  const pts = [[ext[0][0], 0], ...rows.map((r, i) => [ext[i][0], r]), [ext[n][0], 4],
-    [ext[n][1], 4], ...rows.map((r, i) => [ext[n - i][1], rows[n - i]]), [ext[0][1], 0]];
+  // Hexagonal cells: a straight side along each row, and a short slant (2·g tall)
+  // where one row hands over to the next. Neighbours compute the same corners, so
+  // their outlines still fit together.
+  const n = rows.length - 1, g = 0.25;
+  const top = (i) => (i === 0 ? 0 : rows[i] - 0.5 + g);
+  const bot = (i) => (i === n ? 4 : rows[i] + 0.5 - g);
+  const pts = [];
+  for (let i = 0; i <= n; i++) pts.push([ext[i][0], top(i)], [ext[i][0], bot(i)]);
+  for (let i = n; i >= 0; i--) pts.push([ext[i][1], bot(i)], [ext[i][1], top(i)]);
   return across ? pts : pts.map(([u, v]) => [v, u]);
 }
 function hexShapeSvg(t) {
