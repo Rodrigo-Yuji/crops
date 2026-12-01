@@ -63,6 +63,17 @@ button:active { transform: translateY(1px); box-shadow: inset 0 1px 0 rgba(255,2
 button.ghost { background: transparent; border-color: var(--paper-3); }
 button.small { padding: 2px 12px; font-size: 15px; }
 
+.lang-switch {
+  display: flex; padding: 3px; gap: 2px; border: 2px solid var(--paper-3); border-radius: 999px; background: rgba(0,0,0,.35);
+}
+.lang-switch button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 5px; border-radius: 999px;
+  background: transparent; border: 2px solid transparent; box-shadow: none; color: var(--paper-3); font-size: 15px;
+}
+.lang-switch button svg { border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.6); opacity: .55; }
+.lang-switch button.on { background: linear-gradient(#7c5128, var(--wood-2)); border-color: #000; color: var(--gold); }
+.lang-switch button.on svg { opacity: 1; }
+
 .seasons { display: flex; gap: 4px; }
 .seasons button { background: transparent; border-color: transparent; box-shadow: none; color: var(--paper-3); }
 .seasons button.on { color: var(--gold); border-color: var(--gold); background: rgba(240,195,90,.08); }
@@ -118,6 +129,17 @@ button.small { padding: 2px 12px; font-size: 15px; }
 .farm-total .nv { display: inline-flex; gap: 4px; align-items: baseline; }
 .farm-total .nv b { font-size: 22px; }
 .farm-wrap { overflow-x: auto; }
+.farm-body { display: flex; align-items: flex-start; justify-content: center; gap: 12px; }
+.history { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; position: sticky; top: 10px; }
+.history button { display: flex; flex-direction: column; align-items: center; gap: 0; padding: 4px 10px; min-width: 74px; font-size: 14px; }
+.history .hist-ico { font-size: 24px; line-height: 1; }
+.history button:disabled { opacity: .4; cursor: default; color: var(--paper); }
+.history button:disabled:active { transform: none; }
+@media (max-width: 760px) {
+  .farm-body { flex-direction: column; align-items: center; }
+  .history { flex-direction: row; position: static; padding-top: 0; }
+  .history button { flex-direction: row; gap: 6px; }
+}
 .farm { display: grid; gap: 6px; justify-content: center; padding: 10px 0; user-select: none; }
 .tile {
   background:
@@ -162,9 +184,7 @@ button.small { padding: 2px 12px; font-size: 15px; }
 .issues { margin: 10px 0 0; padding-left: 18px; color: var(--ink-soft); font-size: 15px; }
 .issues li { margin-bottom: 3px; }
 
-/* Options and combinations */
-.radio label, .check { display: flex; gap: 6px; align-items: flex-start; color: var(--ink); font-size: 15px; margin-bottom: 4px; }
-.radio input, .check input { margin-top: 4px; accent-color: var(--wood); }
+/* Companion finder */
 .combo { background: rgba(43,29,18,.07); border: 2px solid rgba(43,29,18,.45); border-radius: var(--wobble); padding: 7px 10px; margin-bottom: 7px; }
 .combo .ratio { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .combo .ratio .part { display: inline-flex; align-items: center; gap: 4px; }

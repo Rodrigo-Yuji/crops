@@ -12,7 +12,7 @@ const state = {
   tiles: [], // tiles[t][i] = crop id or null
   tool: "carrot",
   focus: null, // seed chosen in the companion finder
-  nutMode: "nearby", // "nearby" | "tile"
+  lang: "en",
 };
 
 function emptyTile() { return Array(SLOTS).fill(null); }
@@ -88,7 +88,7 @@ function analyze() {
     let fam = 1;
     for (const h of neighbors[g]) if (cropAt(h) === id) fam++;
     const pool = [0, 0, 0];
-    const poolTiles = state.nutMode === "nearby" ? nearTiles[g] : [t];
+    const poolTiles = nearTiles[g];
     for (const pt of poolTiles) tiles[pt].sum.forEach((v, k) => (pool[k] += v));
     const crop = CROP_BY_ID[id];
     const issues = [];
@@ -225,19 +225,20 @@ function generate(parts, m) {
   optimize(60000);
 }
 
+
 // ---------- Persistence ----------
 const LETTERS = "abcdefghijklmnopqrstuvwxyz";
+const LANG_KEY = "dst-giant-planner-lang";
 function encode() {
   const cells = state.tiles.map((t) => t.map((id) => (id ? LETTERS[CROPS.findIndex((c) => c.id === id)] : ".")).join("")).join("");
-  return `${state.season}~${state.rows}~${state.cols}~${cells}~${state.nutMode}`;
+  return `${state.season}~${state.rows}~${state.cols}~${cells}`;
 }
 function decode(str) {
-  const [season, r, c, cells, mode] = str.split("~");
+  const [season, r, c, cells] = str.split("~");
   const rows = +r, cols = +c;
   if (!SEASONS.some((s) => s.id === season) || !(rows >= 1 && rows <= MAX_SIDE && cols >= 1 && cols <= MAX_SIDE)) return false;
   if (!cells || cells.length !== rows * cols * SLOTS) return false;
   state.season = season; state.rows = rows; state.cols = cols;
-  if (mode === "tile" || mode === "nearby") state.nutMode = mode;
   state.tiles = [];
   for (let t = 0; t < rows * cols; t++) {
     state.tiles.push([...cells.slice(t * SLOTS, (t + 1) * SLOTS)].map((ch) => (ch === "." ? null : CROPS[LETTERS.indexOf(ch)]?.id ?? null)));
@@ -248,10 +249,86 @@ function save() {
   try { localStorage.setItem(STORE_KEY, encode()); } catch {}
 }
 function load() {
+  try {
+    const l = localStorage.getItem(LANG_KEY);
+    state.lang = l === "pt" || l === "en" ? l : (navigator.language || "").toLowerCase().startsWith("pt") ? "pt" : "en";
+  } catch {}
   const hash = decodeURIComponent(location.hash.slice(1));
   if (hash && decode(hash)) return;
   try { const s = localStorage.getItem(STORE_KEY); if (s && decode(s)) return; } catch {}
   resizeTiles(state.rows, state.cols);
+}
+
+// ---------- Undo / redo ----------
+const undoStack = [], redoStack = [];
+const HISTORY_MAX = 200;
+const snapshot = () => ({ rows: state.rows, cols: state.cols, tiles: state.tiles.map((t) => t.slice()) });
+const sameSnap = (a, b) => a.rows === b.rows && a.cols === b.cols && JSON.stringify(a.tiles) === JSON.stringify(b.tiles);
+
+// Call before changing the farm; pass a snapshot taken earlier to record that instead.
+function remember(snap = snapshot()) {
+  const last = undoStack[undoStack.length - 1];
+  if (last && sameSnap(last, snap)) return;
+  undoStack.push(snap);
+  if (undoStack.length > HISTORY_MAX) undoStack.shift();
+  redoStack.length = 0;
+}
+function restore(snap) {
+  const sizeChanged = snap.rows !== state.rows || snap.cols !== state.cols;
+  state.rows = snap.rows; state.cols = snap.cols; state.tiles = snap.tiles.map((t) => t.slice());
+  $("rows").value = state.rows; $("cols").value = state.cols;
+  if (sizeChanged) buildNeighbors();
+  renderFarm();
+}
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(snapshot());
+  restore(undoStack.pop());
+}
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(snapshot());
+  restore(redoStack.pop());
+}
+function renderHistoryButtons() {
+  $("btn-undo").disabled = !undoStack.length;
+  $("btn-redo").disabled = !redoStack.length;
+}
+
+// ---------- Text ----------
+const T = () => I18N[state.lang];
+const cropName = (id) => T().crops[id];
+const seasonName = (id) => T().seasons[id];
+
+function applyStaticText() {
+  const tr = T();
+  document.documentElement.lang = state.lang === "pt" ? "pt-BR" : "en";
+  document.title = tr.pageTitle;
+  document.querySelectorAll("[data-i18n]").forEach((e) => (e.innerHTML = tr[e.dataset.i18n]));
+  document.querySelectorAll("[data-i18n-title]").forEach((e) => (e.title = tr[e.dataset.i18nTitle]));
+  $("seasons").setAttribute("aria-label", tr.seasonAria);
+  $("lang-switch").setAttribute("aria-label", tr.langAria);
+  $("seed-head").innerHTML = `<th colspan="2"></th>` +
+    tr.nutLetters.map((l, k) => `<th title="${tr.nutNames[k]}">${l}</th>`).join("");
+  $("rules").innerHTML = tr.rules.map((r) => `<li>${r}</li>`).join("");
+}
+
+function renderLang() {
+  const box = $("lang-switch");
+  box.innerHTML = "";
+  for (const [id, label] of [["en", "EN"], ["pt", "PT"]]) {
+    const b = el("button", id === state.lang ? "on" : "", `${FLAGS[id]}<span>${label}</span>`);
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", id === state.lang);
+    b.title = id === "en" ? "English" : "Português";
+    b.onclick = () => {
+      if (state.lang === id) return;
+      state.lang = id;
+      try { localStorage.setItem(LANG_KEY, id); } catch {}
+      renderAll();
+    };
+    box.append(b);
+  }
 }
 
 // ---------- Rendering ----------
@@ -260,21 +337,14 @@ const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls)
 const sign = (v) => (v > 0 ? `+${v}` : `${v}`);
 const cls = (v) => (v < 0 ? "neg" : v > 0 ? "pos" : "z");
 const nutSpan = (v, label) => `<span class="${cls(v)}">${label}${sign(v)}</span>`;
-const seasonNames = (c) => c.seasons.map((s) => SEASONS.find((x) => x.id === s).name).join(", ");
-
-const ISSUE_TEXT = {
-  sea: "out of season",
-  nut: "not enough nutrients in range",
-  fam: "family incomplete",
-  crowd: "tile overcrowded",
-};
+const seasonList = (c) => c.seasons.map(seasonName).join(", ");
 const FLAG_CLASS = { sea: "sea", nut: "nut", fam: "fam", crowd: "nut" };
 
 function renderSeasons() {
   const box = $("seasons");
   box.innerHTML = "";
   for (const s of SEASONS) {
-    const b = el("button", s.id === state.season ? "on" : "", `${s.icon} ${s.name}`);
+    const b = el("button", s.id === state.season ? "on" : "", `${s.icon} ${seasonName(s.id)}`);
     b.setAttribute("role", "radio");
     b.setAttribute("aria-checked", s.id === state.season);
     b.onclick = () => { state.season = s.id; renderAll(); };
@@ -283,34 +353,40 @@ function renderSeasons() {
 }
 
 function renderPalette() {
+  const tr = T();
   const body = $("palette");
   body.innerHTML = "";
   const sorted = [...CROPS].sort((a, b) => inSeason(b.id) - inSeason(a.id));
   for (const c of sorted) {
     const off = !inSeason(c.id);
-    const tr = el("tr", `seed${state.tool === c.id ? " on" : ""}${off ? " off" : ""}`);
-    tr.tabIndex = 0;
-    tr.title = `Seasons: ${seasonNames(c)}`;
-    tr.innerHTML = `<td class="ic">${cropIcon(c.id, 28)}</td>
-      <td class="nm">${c.name}<small>${off ? "out of season" : seasonNames(c)}</small></td>
+    const row = el("tr", `seed${state.tool === c.id ? " on" : ""}${off ? " off" : ""}`);
+    row.tabIndex = 0;
+    row.title = tr.seasonsTip(seasonList(c));
+    row.innerHTML = `<td class="ic">${cropIcon(c.id, 28)}</td>
+      <td class="nm">${cropName(c.id)}<small>${off ? tr.outOfSeason : seasonList(c)}</small></td>
       ${c.n.map((v) => `<td class="v ${cls(v)}">${sign(v)}</td>`).join("")}`;
     const pick = () => { state.tool = c.id; renderPalette(); };
-    tr.onclick = pick;
-    tr.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
-    body.append(tr);
+    row.onclick = pick;
+    row.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
+    body.append(row);
   }
   $("tool-erase").classList.toggle("on", state.tool === "erase");
 }
 
 let painting = false;
+let strokeStart = null; // snapshot taken when a paint stroke begins
 function paint(t, i, erase) {
   const val = erase || state.tool === "erase" ? null : state.tool;
   if (state.tiles[t][i] === val) return;
+  if (strokeStart) { remember(strokeStart); strokeStart = null; }
+  else if (!painting) remember();
   state.tiles[t][i] = val;
   renderFarm();
 }
 
 function renderFarm() {
+  const tr = T();
+  const L = tr.nutLetters;
   const { tiles, plants, total } = analyze();
   const byG = new Map(plants.map((p) => [p.g, p]));
   const farm = $("farm");
@@ -322,67 +398,71 @@ function renderFarm() {
     const slots = el("div", "slots");
     tile.forEach((id, i) => {
       const s = el("button", "slot");
-      s.setAttribute("aria-label", id ? CROP_BY_ID[id].name : "empty mound");
+      s.setAttribute("aria-label", id ? cropName(id) : tr.emptyMound);
       if (id) {
         const p = byG.get(t * SLOTS + i);
         const flag = p.issues.length ? FLAG_CLASS[p.issues[0]] : "ok";
         s.innerHTML = `${cropIcon(id, 36)}<i class="flag ${flag}"></i>`;
-        s.title = `${CROP_BY_ID[id].name} — family ${p.fam}/${RULES.familyMin}\n` +
-          `Nutrients in range (${p.poolTiles} tile${p.poolTiles > 1 ? "s" : ""}): F${sign(p.pool[0])} C${sign(p.pool[1])} M${sign(p.pool[2])}\n` +
-          (p.issues.length ? p.issues.map((x) => "• " + ISSUE_TEXT[x]).join("\n") : "✓ ready to go giant (if watered and tended)");
+        s.title = tr.familyTip(cropName(id), p.fam, RULES.familyMin) + "\n" +
+          tr.nutrientsInRange(p.poolTiles, L.map((l, k) => l + sign(p.pool[k])).join(" ")) + "\n" +
+          (p.issues.length ? p.issues.map((x) => "• " + tr.issues[x]).join("\n") : tr.readyTip);
       }
-      s.onmousedown = (e) => { if (e.button === 0) { painting = true; paint(t, i, false); } };
+      s.onmousedown = (e) => {
+        if (e.button !== 0) return;
+        strokeStart = snapshot();
+        painting = true;
+        paint(t, i, false);
+      };
       s.onmouseenter = () => { if (painting) paint(t, i, false); };
       s.oncontextmenu = (e) => { e.preventDefault(); paint(t, i, true); };
       slots.append(s);
     });
     box.append(slots);
-    const ti = el("div", "tinfo", `${nutSpan(info.sum[0], "F")}${nutSpan(info.sum[1], "C")}${nutSpan(info.sum[2], "M")}<span>${info.count}/9</span>`);
-    ti.title = "This tile's own nutrient balance per stage (sum of its plants)";
+    const ti = el("div", "tinfo", L.map((l, k) => nutSpan(info.sum[k], l)).join("") + `<span>${info.count}/9</span>`);
+    ti.title = tr.tileInfoTitle;
     box.append(ti);
     farm.append(box);
   });
 
   $("farm-total").innerHTML = plants.length
-    ? `<span class="lbl">Whole farm, per stage:</span>` +
-      ["F", "C", "M"].map((l, k) => `<span class="nv" title="${NUTRIENTS[k].name}">${l} <b class="${cls(total[k])}">${sign(total[k])}</b></span>`).join("") +
-      `<span class="lbl">${total.every((v) => v >= 0) ? "self-sufficient" : "needs nutrients"}</span>`
+    ? `<span class="lbl">${tr.wholeFarm}</span>` +
+      L.map((l, k) => `<span class="nv" title="${tr.nutNames[k]}">${l} <b class="${cls(total[k])}">${sign(total[k])}</b></span>`).join("") +
+      `<span class="lbl">${total.every((v) => v >= 0) ? tr.selfSufficient : tr.needsNutrients}</span>`
     : "";
 
   renderSummary(tiles, plants);
+  renderHistoryButtons();
   save();
   history.replaceState(null, "", "#" + encodeURIComponent(encode()));
 }
 
 function renderSummary(tiles, plants) {
+  const tr = T();
   const ready = plants.filter((p) => !p.issues.length).length;
   const cnt = (k) => plants.filter((p) => p.issues.includes(k)).length;
-  $("summary-inline").innerHTML = plants.length
-    ? `<b>${ready}</b> of <b>${plants.length}</b> plants ready to go giant`
-    : "Empty farm";
+  $("summary-inline").innerHTML = plants.length ? tr.readyInline(ready, plants.length) : tr.emptyFarm;
 
   const counts = {};
   plants.forEach((p) => (counts[p.id] = (counts[p.id] || 0) + 1));
   const used = tiles.filter((t) => t.count);
   const issues = [];
-  if (cnt("sea")) issues.push(`${cnt("sea")} plant(s) out of season`);
-  if (cnt("nut")) issues.push(`${cnt("nut")} plant(s) without enough nutrients in range: adjust the ratio${state.nutMode === "tile" ? " inside the tile" : " in the nearby tiles"}`);
-  if (cnt("fam")) issues.push(`${cnt("fam")} plant(s) without family (fewer than ${RULES.familyMin} alike within 1 tile). Try “Optimize family”.`);
+  if (cnt("sea")) issues.push(tr.issSea(cnt("sea")));
+  if (cnt("nut")) issues.push(tr.issNut(cnt("nut")));
+  if (cnt("fam")) issues.push(tr.issFam(cnt("fam"), RULES.familyMin));
 
   $("summary").innerHTML = `
     <div class="stats">
-      <div class="stat good"><div class="v">${ready}</div><div class="l">ready to go giant</div></div>
-      <div class="stat"><div class="v">${plants.length}</div><div class="l">plants on the farm</div></div>
-      <div class="stat"><div class="v">${used.filter((t) => !t.plantDeficit).length}/${used.length}</div><div class="l">tiles without deficit</div></div>
-      <div class="stat"><div class="v">${state.rows}×${state.cols}</div><div class="l">soil tiles</div></div>
+      <div class="stat good"><div class="v">${ready}</div><div class="l">${tr.statReady}</div></div>
+      <div class="stat"><div class="v">${plants.length}</div><div class="l">${tr.statPlants}</div></div>
+      <div class="stat"><div class="v">${used.filter((t) => !t.plantDeficit).length}/${used.length}</div><div class="l">${tr.statTiles}</div></div>
+      <div class="stat"><div class="v">${state.rows}×${state.cols}</div><div class="l">${tr.statSoil}</div></div>
     </div>
-    <div class="counts">${Object.entries(counts).map(([id, n]) => `<span>${cropIcon(id, 22)}${CROP_BY_ID[id].name} ×${n}</span>`).join("")}</div>
+    <div class="counts">${Object.entries(counts).map(([id, n]) => `<span>${cropIcon(id, 22)}${cropName(id)} ×${n}</span>`).join("")}</div>
     ${issues.length ? `<ul class="issues">${issues.map((x) => `<li>${x}</li>`).join("")}</ul>` : ""}`;
 }
 
-const NUT_NAMES = ["Growth Formula", "Compost", "Manure"];
-
 function renderCompanions() {
+  const tr = T();
   const seeds = CROPS.filter((c) => inSeason(c.id));
   if (!state.focus || !inSeason(state.focus)) state.focus = (inSeason(state.tool) ? state.tool : seeds[0].id);
 
@@ -390,8 +470,8 @@ function renderCompanions() {
   picker.innerHTML = "";
   for (const c of seeds) {
     const b = el("button", c.id === state.focus ? "on" : "", cropIcon(c.id, 30));
-    b.title = c.name;
-    b.setAttribute("aria-label", c.name);
+    b.title = cropName(c.id);
+    b.setAttribute("aria-label", cropName(c.id));
     b.onclick = () => { state.focus = c.id; renderCompanions(); };
     picker.append(b);
   }
@@ -399,15 +479,16 @@ function renderCompanions() {
   const box = $("companions");
   box.innerHTML = "";
   const focus = CROP_BY_ID[state.focus];
-  const uses = focus.n.map((v, k) => (v < 0 ? `${-v} ${NUT_NAMES[k]}` : null)).filter(Boolean).join(" and ");
+  const fName = cropName(focus.id);
+  const uses = focus.n.map((v, k) => (v < 0 ? `${-v} ${tr.nutNames[k]}` : null)).filter(Boolean).join(tr.and);
   const twins = CROPS.filter((c) => c.id !== focus.id && inSeason(c.id) && c.n.join() === focus.n.join());
   box.append(el("div", "focus-head",
-    `${cropIcon(focus.id, 32)}<span><b>${focus.name}</b> uses ${uses} per stage.` +
-    (twins.length ? ` Same profile: ${twins.map((t) => t.name).join(", ")} (interchangeable).` : "") + `</span>`));
+    `${cropIcon(focus.id, 32)}<span>${tr.focusUses(fName, uses)}` +
+    (twins.length ? tr.sameProfile(twins.map((t) => cropName(t.id)).join(", ")) : "") + `</span>`));
 
   const combos = companionsFor(focus.id);
   if (!combos.length) {
-    box.append(el("div", "combos-empty", `No in-season companions balance ${focus.name} in ${SEASONS.find((s) => s.id === state.season).name}.`));
+    box.append(el("div", "combos-empty", tr.noCompanions(fName, seasonName(state.season))));
     return;
   }
   for (const combo of combos) {
@@ -415,7 +496,7 @@ function renderCompanions() {
     const ratio = el("div", "ratio");
     const selects = [];
     const focusPart = combo.parts.find((p) => p.focus);
-    ratio.append(el("span", "with", `${focusPart.k}× ${focus.name} with`));
+    ratio.append(el("span", "with", tr.withLabel(focusPart.k, fName)));
     combo.parts.filter((p) => !p.focus).forEach((p, q) => {
       if (q) ratio.append(el("span", "muted", "+"));
       const part = el("span", "part");
@@ -424,34 +505,34 @@ function renderCompanions() {
       part.append(ic);
       if (p.members.length > 1) {
         const sel = el("select");
-        p.members.forEach((id) => { const o = el("option", null, CROP_BY_ID[id].name); o.value = id; sel.append(o); });
+        p.members.forEach((id) => { const o = el("option", null, cropName(id)); o.value = id; sel.append(o); });
         sel.onchange = () => (ic.innerHTML = cropIcon(sel.value, 24));
         part.append(sel);
         selects.push(() => sel.value);
       } else {
-        part.append(el("span", null, CROP_BY_ID[p.members[0]].name));
+        part.append(el("span", null, cropName(p.members[0])));
         selects.push(() => p.members[0]);
       }
       ratio.append(part);
     });
     card.append(ratio);
-    const why = focus.n.map((v, k) => (v < 0 ? `${NUT_NAMES[k]} ${sign(-v * focusPart.k)}` : null)).filter(Boolean).join(", ");
-    card.append(el("div", "why", `Companions give back what ${focus.name} uses (${why}) and ${focus.name} returns what they use.`));
+    const why = focus.n.map((v, k) => (v < 0 ? `${tr.nutNames[k]} ${sign(-v * focusPart.k)}` : null)).filter(Boolean).join(", ");
+    card.append(el("div", "why", tr.why(fName, why)));
     const pickIds = () => {
       let q = 0;
       return combo.parts.map((p) => ({ id: p.focus ? focus.id : selects[q++](), k: p.k }));
     };
     const meta = el("div", "meta");
     const perTile = combo.parts.map((p) => p.k * combo.m).join(" + ");
-    meta.append(el("span", null, `Per tile: ${perTile} = ${combo.P * combo.m} plants`));
-    const btn = el("button", "small", "Generate");
+    meta.append(el("span", null, tr.perTile(perTile, combo.P * combo.m)));
+    const btn = el("button", "small", tr.generate);
     btn.onclick = () => {
+      remember();
       generate(pickIds(), combo.m);
       renderFarm();
       const { plants } = analyze();
       const ready = plants.filter((p) => !p.issues.length).length;
-      toast(`${ready} of ${plants.length} plants ready to go giant on this ${state.rows}×${state.cols} farm.` +
-        (ready < plants.length ? " Change rows/columns and generate again to try for more." : ""));
+      toast(tr.toastGenerate(ready, plants.length, state.rows, state.cols) + (ready < plants.length ? tr.toastMore : ""));
     };
     meta.append(btn);
     card.append(meta);
@@ -468,6 +549,8 @@ function toast(msg) {
 }
 
 function renderAll() {
+  applyStaticText();
+  renderLang();
   renderSeasons();
   renderPalette();
   renderCompanions();
@@ -480,35 +563,41 @@ function setSize() {
   const r = clamp($("rows").value), c = clamp($("cols").value);
   $("rows").value = r; $("cols").value = c;
   if (r === state.rows && c === state.cols) return;
+  remember();
   resizeTiles(r, c);
   buildNeighbors();
   renderFarm();
 }
 
-window.addEventListener("mouseup", () => (painting = false));
+window.addEventListener("mouseup", () => { painting = false; strokeStart = null; });
+window.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.target.matches("input, select, textarea")) return;
+  const k = e.key.toLowerCase();
+  if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redo(); }
+});
+$("btn-undo").onclick = undo;
+$("btn-redo").onclick = redo;
 $("rows").onchange = setSize;
 $("cols").onchange = setSize;
 $("tool-erase").onclick = () => { state.tool = "erase"; renderPalette(); };
-$("btn-clear").onclick = () => { state.tiles = state.tiles.map(emptyTile); renderFarm(); };
+$("btn-clear").onclick = () => { remember(); state.tiles = state.tiles.map(emptyTile); renderFarm(); };
 $("btn-optimize").onclick = () => {
   const before = analyze().plants.filter((p) => !p.issues.includes("fam")).length;
+  remember();
   optimize(60000);
   renderFarm();
   const after = analyze().plants.filter((p) => !p.issues.includes("fam")).length;
-  toast(`Complete family: ${before} → ${after} plants.`);
+  toast(T().toastFamily(before, after));
 };
 $("btn-share").onclick = async () => {
-  try { await navigator.clipboard.writeText(location.href); toast("Link copied."); }
-  catch { toast("Copy the address from the browser bar."); }
+  try { await navigator.clipboard.writeText(location.href); toast(T().linkCopied); }
+  catch { toast(T().copyFallback); }
 };
-document.querySelectorAll('input[name="nutmode"]').forEach((r) => {
-  r.onchange = () => { state.nutMode = r.value; renderFarm(); };
-});
 
 // ---------- Start ----------
 load();
 $("rows").value = state.rows;
 $("cols").value = state.cols;
-document.querySelector(`input[name="nutmode"][value="${state.nutMode}"]`).checked = true;
 buildNeighbors();
 renderAll();

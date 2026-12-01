@@ -12,82 +12,68 @@
 <body>
   <header class="top">
     <div class="brand">
-      <h1>Giant Crop Planner</h1>
-      <p>Don't Starve Together · seed combinations that feed themselves, no fertilizer needed</p>
+      <h1 data-i18n="title"></h1>
+      <p data-i18n="subtitle"></p>
     </div>
     <div class="controls">
-      <div class="seasons" id="seasons" role="radiogroup" aria-label="Season"></div>
-      <label>Rows <input type="number" id="rows" min="1" max="8" value="2"></label>
-      <label>Columns <input type="number" id="cols" min="1" max="8" value="2"></label>
-      <button id="btn-optimize" title="Rearranges plants inside each tile to satisfy the family rule">Optimize family</button>
-      <button id="btn-clear" class="ghost">Clear</button>
-      <button id="btn-share" class="ghost" title="Copies a link to this farm">Copy link</button>
+      <div class="lang-switch" id="lang-switch" role="radiogroup"></div>
+      <div class="seasons" id="seasons" role="radiogroup"></div>
+      <label><span data-i18n="rows"></span> <input type="number" id="rows" min="1" max="8" value="2"></label>
+      <label><span data-i18n="cols"></span> <input type="number" id="cols" min="1" max="8" value="2"></label>
+      <button id="btn-optimize" data-i18n="optimize" data-i18n-title="optimizeTitle"></button>
+      <button id="btn-clear" class="ghost" data-i18n="clear"></button>
+      <button id="btn-share" class="ghost" data-i18n="copyLink" data-i18n-title="copyLinkTitle"></button>
     </div>
   </header>
 
   <main class="layout">
     <aside class="panel palette">
-      <h2>Seeds</h2>
-      <p class="hint">Pick a seed, then click (or drag) on the mounds. Right-click erases.</p>
+      <h2 data-i18n="seeds"></h2>
+      <p class="hint" data-i18n="seedsHint"></p>
       <table class="seedtable">
-        <thead>
-          <tr><th colspan="2"></th>
-            <th title="Growth Formula">F</th><th title="Compost">C</th><th title="Manure">M</th></tr>
-        </thead>
+        <thead><tr id="seed-head"></tr></thead>
         <tbody id="palette"></tbody>
       </table>
-      <button id="tool-erase" class="tool erase">Eraser</button>
+      <button id="tool-erase" class="tool erase" data-i18n="eraser"></button>
       <div class="legend">
-        <div><b>F</b> Growth Formula · <b>C</b> Compost · <b>M</b> Manure</div>
-        <div class="muted">Per growth stage: negative is consumed, positive is returned to the soil.</div>
+        <div data-i18n="legendNut"></div>
+        <div class="muted" data-i18n="legendNote"></div>
       </div>
     </aside>
 
     <section class="panel farm-wrap">
       <div class="farm-head">
-        <h2>Farm</h2>
+        <h2 data-i18n="farm"></h2>
         <div id="summary-inline" class="summary-inline"></div>
       </div>
       <div id="farm-total" class="farm-total"></div>
-      <div id="farm" class="farm"></div>
+      <div class="farm-body">
+        <div class="history">
+          <button id="btn-undo" data-i18n-title="undoTitle"><span class="hist-ico">↶</span><span data-i18n="undo"></span></button>
+          <button id="btn-redo" data-i18n-title="redoTitle"><span class="hist-ico">↷</span><span data-i18n="redo"></span></button>
+        </div>
+        <div id="farm" class="farm"></div>
+      </div>
       <div class="key">
-        <span><i class="dot ok"></i> ready to go giant</span>
-        <span><i class="dot fam"></i> family incomplete</span>
-        <span><i class="dot nut"></i> nutrient deficit</span>
-        <span><i class="dot sea"></i> out of season</span>
+        <span><i class="dot ok"></i> <span data-i18n="keyOk"></span></span>
+        <span><i class="dot fam"></i> <span data-i18n="keyFam"></span></span>
+        <span><i class="dot nut"></i> <span data-i18n="keyNut"></span></span>
+        <span><i class="dot sea"></i> <span data-i18n="keySea"></span></span>
       </div>
     </section>
 
     <aside class="panel side">
-      <h2>Summary</h2>
+      <h2 data-i18n="summary"></h2>
       <div id="summary"></div>
 
-      <h2>Nutrient sharing</h2>
-      <div class="radio">
-        <label><input type="radio" name="nutmode" value="nearby" checked> Nearby tiles: each plant uses the balance of every tile within 1 tile of it</label>
-        <label><input type="radio" name="nutmode" value="tile"> Same tile only (as the wiki describes)</label>
-      </div>
-
-      <h2>Companion finder</h2>
-      <p class="hint">Pick a seed for this season to see which other in-season seeds balance its nutrients, so every plant can go giant without fertilizer.</p>
+      <h2 data-i18n="companionFinder"></h2>
+      <p class="hint" data-i18n="companionHint"></p>
       <div id="focus-picker" class="focus-picker"></div>
       <div id="companions"></div>
 
-      <h2>Giant crop checklist</h2>
-      <ul class="rules">
-        <li><b>Stress:</b> 0 or 1 stress point in total gives a giant crop. Each failed need adds 1 point at each of the 4 growth stages.</li>
-        <li><b>Nutrients:</b> plants consume and return nutrients when they change stage.</li>
-        <li><b>Family:</b> 4 or more of the same plant (counting itself) within 1 tile; it works across tile borders.</li>
-        <li><b>Season:</b> plant only in-season crops (they also grow twice as fast).</li>
-        <li><b>Water:</b> water the tile once per stage (the soil must stay wet for at least 10% of the stage).</li>
-        <li><b>Tending:</b> talk to the plants, or use a Gramophone / One-man Band, at every stage.</li>
-        <li><b>No killjoys:</b> no weeds, garden detritus or rotten plants within 1.5 tiles.</li>
-        <li><b>Crowding:</b> at most 10 plants per tile (this grid is 3×3 = 9).</li>
-        <li><b>Mind the start:</b> the net balance is zero, but the exchange happens at each stage change. If the soil starts empty, the first plant to grow finds nothing to consume, gets stressed and returns less. Start with some nutrients in the soil.</li>
-      </ul>
-      <p class="sources">Data: <a href="https://dontstarve.wiki.gg/wiki/Farming_(DST)" target="_blank" rel="noopener">Farming (DST) wiki</a> ·
-        <a href="https://kleiforums.com/forums/topic/123986-the-starvers-guide-to-self-feeding-farms/" target="_blank" rel="noopener">The Starver's Guide to Self-Feeding Farms</a>.
-        Fan project, not affiliated with Klei Entertainment.</p>
+      <h2 data-i18n="checklist"></h2>
+      <ul class="rules" id="rules"></ul>
+      <p class="sources" data-i18n="sources"></p>
     </aside>
   </main>
 
@@ -95,6 +81,7 @@
 
   <script src="data.js"></script>
   <script src="icons.js"></script>
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -8,9 +8,9 @@ A no-login web tool to plan Don't Starve Together farms that grow **giant crops 
 
 - **Editable farm:** a grid of soil tiles (up to 8×8), each with 3×3 mounds. Pick a seed and click or drag; right-click erases.
 - **Seed table** with each crop's Growth Formula / Compost / Manure use per stage, side by side.
-- **Nutrients:** each tile shows its own balance, and the whole farm gets a running total. A plant is flagged when a nutrient it consumes is short in its range. You can choose between two models:
-  - *Nearby tiles* (default): a plant uses the balance of every tile within 1 tile of it.
-  - *Same tile only*: the per-tile model the wiki describes.
+- **Nutrients:** each tile shows its own balance, and the whole farm gets a running total. Each plant uses the balance of every tile within 1 tile of it, and is flagged when a nutrient it consumes is short in that range.
+- **Undo / redo** buttons beside the farm (also Ctrl+Z / Ctrl+Y).
+- **English / Portuguese** switch in the header.
 - **Family rule:** flags plants that don't have 4 of the same crop (counting themselves) within 1 tile.
 - **Season:** flags out-of-season plants.
 - **Companion finder:** pick an in-season seed and see which other in-season seeds balance its nutrients. One click generates the farm, and an optimizer arranges mounds inside each tile to complete families.
