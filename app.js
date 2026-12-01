@@ -35,11 +35,13 @@ const LAYOUTS = (() => {
   const U = RULES.tileUnits, a = U / 3;
   const square = [];
   for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) square.push([(c + 0.5) * a, (r + 0.5) * a]);
-  const s = 16 / 15, h = s * Math.sqrt(3) / 2; // lattice spacing; row height
+  // The hex lattice runs on across tiles: rows 1 unit apart, mounds 4/3 apart in a
+  // row, so the last mound of one tile and the first of the next are as close as
+  // mounds inside a tile. Rows of 3 sit at 2/3, 2, 10/3; rows of 2 between them.
   const hex0 = [];
   [2, 3, 2, 3].forEach((n, r) => {
-    const y = 2 + (r - 1.5) * h;
-    for (let k = 0; k < n; k++) hex0.push([2 + (k - (n - 1) / 2) * s, y]);
+    const y = 0.5 + r;
+    for (let k = 0; k < n; k++) hex0.push([n === 3 ? (k + 0.5) * a : (k + 1) * a, y]);
   });
   const near = (p, q) => Math.abs(p[0] - q[0]) < 0.01 && Math.abs(p[1] - q[1]) < 0.01;
   // Index of each position after a transform, or null if it leaves the pattern.
@@ -898,7 +900,7 @@ function renderFarm() {
   const multi = showPatternTags(patterns);
   state.tiles.forEach((tile, t) => {
     const info = tiles[t];
-    const box = el("div", `tile${info.count ? (info.plantDeficit ? " deficit" : " balanced") : ""}`);
+    const box = el("div", `tile ${LAY.kind}${info.count ? (info.plantDeficit ? " deficit" : " balanced") : ""}`);
     const pat = patterns[t];
     let tag = null;
     if (pat && multi) {
@@ -1208,7 +1210,8 @@ async function exportPng() {
 
   // S: mound size; IW: inner tile width (the 4×4 units). Hex mounds are closer, so the tile is wider.
   const hex = LAY.kind === "hex";
-  const S = hex ? 42 : 46, IW = hex ? 184 : 146, P = 8, TW = IW + 2 * P, TH = TW + 20, GAP = 4, M = 26, HEAD = 84, FOOT = 34;
+  // Hex tiles nearly touch (the mound grid runs on across tiles), so less padding.
+  const S = hex ? 42 : 46, IW = hex ? 184 : 146, P = hex ? 2 : 8, TW = IW + 2 * P, TH = TW + 20, GAP = hex ? 1 : 4, M = 26, HEAD = 84, FOOT = 34;
   const W = Math.max(M * 2 + state.cols * TW + (state.cols - 1) * GAP, 620);
   const H = HEAD + state.rows * TH + (state.rows - 1) * GAP + FOOT + M;
   const scale = 2;
@@ -1270,9 +1273,9 @@ async function exportPng() {
     });
     ctx.textAlign = "left"; ctx.font = '15px "Patrick Hand", cursive'; ctx.fillStyle = "#c9ad76";
     const L = tr.nutLetters;
-    ctx.fillText(L.map((l, k) => l + sign(info[t].sum[k])).join(" "), x + P, y + TH - 7);
+    ctx.fillText(L.map((l, k) => l + sign(info[t].sum[k])).join(" "), x + 7, y + TH - 7);
     ctx.textAlign = "right";
-    ctx.fillText(`${info[t].count}/${SLOTS}`, x + TW - P, y + TH - 7);
+    ctx.fillText(`${info[t].count}/${SLOTS}`, x + TW - 7, y + TH - 7);
     const pat = patterns[t];
     if (pat && multi) {
       const label = pat.letter + (pat.sym ? " " + SYM_ICONS[pat.sym] : "");

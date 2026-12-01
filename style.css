@@ -515,3 +515,19 @@ body[data-cvd="achromatomaly"] .dot.nut, body[data-cvd="achromatomaly"] .flag.nu
 .layout-switch .seg.rot { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; color: var(--gold); }
 .layout-switch .hexmini svg { display: block; }
 .layout-switch .seg.rot { padding: 0 6px; font-size: 15px; }
+
+/* Hex tiles sit almost edge to edge, like the tilled soil in game: the mound grid
+   runs on across tiles, so the chrome between them is kept to a few pixels. */
+.farm:has(.tile.hex) { gap: 1px; }
+.tile.hex { padding: 0 0 1px; border-width: 2px; border-radius: 6px; }
+.tile.hex .tinfo { padding: 0 4px; }
+.tile.hex.balanced, .tile.hex.deficit { outline-width: 2px; }
+.tile.hex .tinfo { font-size: 11px; line-height: 12px; }
+.tile.hex .ptag { font-size: 10px; line-height: 11px; padding: 0 4px; }
+.tile.hex { gap: 0; }
+
+/* Hex: the info strip overlays the tile's bottom edge so tile rows stay as close as in game. */
+.tile.hex { position: relative; padding: 0; }
+.tile.hex .tinfo { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; pointer-events: none; padding: 0 3px;
+  background: linear-gradient(transparent, rgba(20,12,6,.75) 55%); border-radius: 0 0 4px 4px; }
+.tile.hex .ptag { pointer-events: auto; }
