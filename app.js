@@ -238,7 +238,7 @@ function generate(parts, m) {
     // Partial tiles may start at the far corner, so with mirroring the last (rarest)
     // plants of four tiles meet where those tiles touch.
     for (const start of [...new Set([0, SLOTS - list.length])])
-    for (const byRow of [true, false])
+    for (const byRow of [false, true]) // columns first: easier to plant in game
       for (const mirror of ["none", "axis", "both"]) {
         state.tiles = state.tiles.map((_, t) => {
           const tile = emptyTile();
