@@ -902,23 +902,49 @@ function changeLayout(id) {
 // its end mounds, so rows of 3 stick out of the 4×4 square and rows of 2 sit inside.
 // The flipped neighbour's rows do the opposite, so the two outlines fit together.
 function hexOutline(t) {
-  const pos = tilePos(t), h = HEX_STEP / 2, across = LAY.rowsAcross;
+  const h = HEX_STEP / 2, across = LAY.rowsAcross, g = 0.25;
   const key = across ? (p) => p[1] : (p) => p[0];
   const along = across ? (p) => p[0] : (p) => p[1];
-  const rows = [...new Set(pos.map((p) => key(p).toFixed(3)))].map(Number).sort((a, b) => a - b);
-  const ext = rows.map((r) => {
-    const v = pos.filter((p) => Math.abs(key(p) - r) < 0.01).map(along);
-    return [Math.min(...v) - h, Math.max(...v) + h];
-  });
-  // Hexagonal cells: a straight side along each row, and a short slant (2·g tall)
-  // where one row hands over to the next. Neighbours compute the same corners, so
-  // their outlines still fit together.
-  const n = rows.length - 1, g = 0.25;
-  const top = (i) => (i === 0 ? 0 : rows[i] - 0.5 + g);
-  const bot = (i) => (i === n ? 4 : rows[i] + 0.5 - g);
-  const pts = [];
-  for (let i = 0; i <= n; i++) pts.push([ext[i][0], top(i)], [ext[i][0], bot(i)]);
-  for (let i = n; i >= 0; i--) pts.push([ext[i][1], bot(i)], [ext[i][1], top(i)]);
+  // Rows of tile u (sorted along the row axis) and how far each reaches on both sides.
+  const rowsOf = (u) => {
+    const pos = tilePos(u);
+    const rows = [...new Set(pos.map((p) => key(p).toFixed(3)))].map(Number).sort((a, b) => a - b);
+    return {
+      rows,
+      ext: rows.map((r) => {
+        const v = pos.filter((p) => Math.abs(key(p) - r) < 0.01).map(along);
+        return [Math.min(...v) - h, Math.max(...v) + h];
+      }),
+    };
+  };
+  const tr = Math.floor(t / state.cols), tc = t % state.cols;
+  // Neighbours before/after along the row axis (they continue the zigzag), and
+  // whether each zigzag side faces another tile or the edge of the farm.
+  const prev = across ? (tr > 0 ? t - state.cols : -1) : (tc > 0 ? t - 1 : -1);
+  const next = across ? (tr < state.rows - 1 ? t + state.cols : -1) : (tc < state.cols - 1 ? t + 1 : -1);
+  const openMin = across ? tc > 0 : tr > 0;
+  const openMax = across ? tc < state.cols - 1 : tr < state.rows - 1;
+  const me = rowsOf(t), n = me.rows.length - 1;
+  const pv = prev >= 0 ? rowsOf(prev) : null, nx = next >= 0 ? rowsOf(next) : null;
+
+  // One zigzag side, start to end: a straight piece along each row and a short slant
+  // (2·g long) where rows hand over, including across the tile border (the slant is
+  // split there, meeting the neighbour half way), so the line runs on unbroken.
+  // A side on the edge of the farm stays straight.
+  const side = (s, open) => {
+    const edge = s ? 4 : 0;
+    if (!open) return [[edge, 0], [edge, 4]];
+    const pts = [];
+    if (pv) pts.push([(pv.ext[pv.rows.length - 1][s] + me.ext[0][s]) / 2, 0]);
+    me.rows.forEach((r, i) => {
+      const top = i === 0 ? (pv ? g : 0) : r - 0.5 + g;
+      const bot = i === n ? (nx ? 4 - g : 4) : r + 0.5 - g;
+      pts.push([me.ext[i][s], top], [me.ext[i][s], bot]);
+    });
+    if (nx) pts.push([(me.ext[n][s] + nx.ext[0][s]) / 2, 4]);
+    return pts;
+  };
+  const pts = [...side(0, openMin), ...side(1, openMax).reverse()];
   return across ? pts : pts.map(([u, v]) => [v, u]);
 }
 function hexShapeSvg(t) {
