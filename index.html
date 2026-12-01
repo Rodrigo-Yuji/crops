@@ -19,8 +19,6 @@
       <div class="lang-switch" id="lang-switch" role="radiogroup"></div>
       <label class="cvd-select"><span data-i18n="cvdLabel"></span> <select id="cvd"></select></label>
       <div class="seasons" id="seasons" role="radiogroup"></div>
-      <label><span data-i18n="rows"></span> <input type="number" id="rows" min="1" max="8" value="2"></label>
-      <label><span data-i18n="cols"></span> <input type="number" id="cols" min="1" max="8" value="2"></label>
       <button id="btn-optimize" data-i18n="optimize" data-i18n-title="optimizeTitle"></button>
       <button id="btn-clear" class="ghost" data-i18n="clear"></button>
       <button id="btn-share" class="ghost" data-i18n="copyLink" data-i18n-title="copyLinkTitle"></button>
@@ -47,8 +45,22 @@
         <h2 data-i18n="farm"></h2>
         <div id="summary-inline" class="summary-inline"></div>
       </div>
-      <div id="farm-stats" class="farm-stats"></div>
-      <div id="farm-total" class="farm-total"></div>
+      <div class="size-bar">
+        <span class="size-title" data-i18n="farmSize"></span>
+        <div class="stepper">
+          <span class="step-label" data-i18n="rows"></span>
+          <button class="step" data-dim="rows" data-delta="-1">−</button>
+          <output id="rows" class="step-val">2</output>
+          <button class="step" data-dim="rows" data-delta="1">+</button>
+        </div>
+        <div class="stepper">
+          <span class="step-label" data-i18n="cols"></span>
+          <button class="step" data-dim="cols" data-delta="-1">−</button>
+          <output id="cols" class="step-val">2</output>
+          <button class="step" data-dim="cols" data-delta="1">+</button>
+        </div>
+        <span id="size-tiles" class="size-tiles"></span>
+      </div>
       <div class="farm-body">
         <div class="history">
           <button id="btn-undo" data-i18n-title="undoTitle"><span class="hist-ico">↶</span><span data-i18n="undo"></span></button>
@@ -56,6 +68,8 @@
         </div>
         <div id="farm" class="farm"></div>
       </div>
+      <div id="farm-total" class="farm-total"></div>
+      <div id="farm-stats" class="farm-stats"></div>
       <div class="farm-note" data-i18n="farmNote"></div>
     </section>
 

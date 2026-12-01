@@ -3,7 +3,7 @@
 // Right after a deploy the browser may still hold the previous index.html. If this
 // script finds an older page around it, reload once with a fresh URL to fetch the new one.
 (() => {
-  const needed = ["farm-stats", "cvd", "lang-switch", "btn-undo", "focus-picker"];
+  const needed = ["farm-stats", "cvd", "lang-switch", "btn-undo", "focus-picker", "size-tiles"];
   if (needed.every((id) => document.getElementById(id))) return;
   const KEY = "dst-planner-reloaded";
   if (sessionStorage.getItem(KEY)) return;
@@ -302,7 +302,6 @@ function remember(snap = snapshot()) {
 function restore(snap) {
   const sizeChanged = snap.rows !== state.rows || snap.cols !== state.cols;
   state.rows = snap.rows; state.cols = snap.cols; state.tiles = snap.tiles.map((t) => t.slice());
-  $("rows").value = state.rows; $("cols").value = state.cols;
   if (sizeChanged) buildNeighbors();
   renderFarm();
 }
@@ -474,6 +473,7 @@ function renderFarm() {
 
   renderSummary(tiles, plants);
   renderHistoryButtons();
+  renderSize();
   save();
   updateUrl();
 }
@@ -601,15 +601,27 @@ function renderAll() {
 }
 
 // ---------- Events ----------
-function setSize() {
-  const clamp = (v) => Math.max(1, Math.min(MAX_SIDE, Math.round(+v) || 1));
-  const r = clamp($("rows").value), c = clamp($("cols").value);
-  $("rows").value = r; $("cols").value = c;
+function changeSize(dim, delta) {
+  const clamp = (v) => Math.max(1, Math.min(MAX_SIDE, v));
+  const r = dim === "rows" ? clamp(state.rows + delta) : state.rows;
+  const c = dim === "cols" ? clamp(state.cols + delta) : state.cols;
   if (r === state.rows && c === state.cols) return;
   remember();
   resizeTiles(r, c);
   buildNeighbors();
   renderFarm();
+}
+
+function renderSize() {
+  $("rows").textContent = state.rows;
+  $("cols").textContent = state.cols;
+  $("size-tiles").textContent = T().sizeTiles(state.rows * state.cols);
+  document.querySelectorAll(".step").forEach((b) => {
+    const v = state[b.dataset.dim], d = +b.dataset.delta;
+    b.disabled = d < 0 ? v <= 1 : v >= MAX_SIDE;
+    b.title = T().stepTitle[b.dataset.dim][d < 0 ? 0 : 1];
+    b.setAttribute("aria-label", b.title);
+  });
 }
 
 window.addEventListener("mouseup", () => { painting = false; strokeStart = null; });
@@ -630,14 +642,14 @@ $("cvd").onchange = (e) => {
 window.addEventListener("hashchange", () => {
   const hash = decodeURIComponent(location.hash.slice(1));
   if (hash === encode() || !decode(hash)) return;
-  $("rows").value = state.rows; $("cols").value = state.cols;
   buildNeighbors();
   renderAll();
 });
 $("btn-undo").onclick = undo;
 $("btn-redo").onclick = redo;
-$("rows").onchange = setSize;
-$("cols").onchange = setSize;
+document.querySelectorAll(".step").forEach((b) => {
+  b.onclick = () => changeSize(b.dataset.dim, +b.dataset.delta);
+});
 $("tool-erase").onclick = () => { state.tool = "erase"; renderPalette(); };
 $("btn-clear").onclick = () => { remember(); state.tiles = state.tiles.map(emptyTile); renderFarm(); };
 $("btn-optimize").onclick = () => {
@@ -655,7 +667,5 @@ $("btn-share").onclick = async () => {
 
 // ---------- Start ----------
 load();
-$("rows").value = state.rows;
-$("cols").value = state.cols;
 buildNeighbors();
 renderAll();
