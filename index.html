@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Planejador de Colheita Gigante — DST</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>Planejador de Colheita Gigante</h1>
+      <p>Don't Starve Together · combinações de sementes que se alimentam sozinhas, sem fertilizante</p>
+    </div>
+    <div class="controls">
+      <div class="seasons" id="seasons" role="radiogroup" aria-label="Estação"></div>
+      <label>Linhas <input type="number" id="rows" min="1" max="8" value="2"></label>
+      <label>Colunas <input type="number" id="cols" min="1" max="8" value="2"></label>
+      <button id="btn-optimize" title="Reorganiza as plantas dentro de cada tile para atender à regra de família">Otimizar família</button>
+      <button id="btn-clear" class="ghost">Limpar</button>
+      <button id="btn-share" class="ghost" title="Copia um link com este canteiro">Copiar link</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel palette">
+      <h2>Sementes</h2>
+      <p class="hint">Escolha uma semente e clique (ou arraste) nas covas. Clique com o botão direito para apagar.</p>
+      <div id="palette"></div>
+      <button id="tool-erase" class="tool erase">Borracha</button>
+      <div class="legend">
+        <div><b>F</b> Fórmula de crescimento</div>
+        <div><b>C</b> Composto</div>
+        <div><b>E</b> Esterco</div>
+        <div class="muted">Valores por estágio: negativo consome, positivo devolve ao solo do mesmo tile.</div>
+      </div>
+    </aside>
+
+    <section class="panel farm-wrap">
+      <div class="farm-head">
+        <h2>Canteiro</h2>
+        <div id="summary-inline" class="summary-inline"></div>
+      </div>
+      <div id="farm" class="farm"></div>
+      <div class="key">
+        <span><i class="dot ok"></i> pronta para gigante</span>
+        <span><i class="dot fam"></i> família incompleta</span>
+        <span><i class="dot nut"></i> tile com déficit de nutriente</span>
+        <span><i class="dot sea"></i> fora da estação</span>
+      </div>
+    </section>
+
+    <aside class="panel side">
+      <h2>Resumo</h2>
+      <div id="summary"></div>
+
+      <h2>Combinações autossustentáveis</h2>
+      <p class="hint">Proporções que zeram o consumo de nutrientes dentro de um tile, para a estação escolhida. Escolha as plantas e gere o canteiro.</p>
+      <label class="check"><input type="checkbox" id="only-season" checked> Só plantas da estação</label>
+      <div id="combos"></div>
+
+      <h2>Checklist para gigante</h2>
+      <ul class="rules">
+        <li><b>Estresse:</b> 0 ou 1 ponto no total gera colheita gigante. Cada fator falho dá 1 ponto em cada um dos 4 estágios.</li>
+        <li><b>Nutrientes:</b> contados por tile. As plantas de um tile não alimentam o tile vizinho.</li>
+        <li><b>Família:</b> 4 ou mais da mesma planta (contando ela) a até 1 tile de distância; vale atravessar a borda do tile.</li>
+        <li><b>Estação:</b> plante só o que é da estação (também cresce 2× mais rápido).</li>
+        <li><b>Água:</b> regue o tile uma vez por estágio (o solo precisa ficar molhado em pelo menos 10% do estágio).</li>
+        <li><b>Cuidado:</b> converse com as plantas ou use Gramofone / One-man Band a cada estágio.</li>
+        <li><b>Sem estraga-prazeres:</b> nada de ervas daninhas, detritos ou plantas podres a 1,5 tile.</li>
+        <li><b>Lotação:</b> no máximo 10 plantas por tile (aqui o grid é 3×3 = 9).</li>
+        <li><b>Atenção ao começo:</b> o saldo é zero, mas a troca acontece na virada de estágio. Se o solo do tile estiver zerado, a primeira planta a crescer não encontra o que consumir, ganha estresse e devolve menos. Comece com o solo com algum estoque de nutrientes.</li>
+      </ul>
+      <p class="sources">Dados: <a href="https://dontstarve.wiki.gg/wiki/Farming_(DST)" target="_blank" rel="noopener">wiki Farming (DST)</a> ·
+        <a href="https://kleiforums.com/forums/topic/123986-the-starvers-guide-to-self-feeding-farms/" target="_blank" rel="noopener">The Starver's Guide to Self-Feeding Farms</a>.
+        Projeto de fã, sem ligação com a Klei Entertainment.</p>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
