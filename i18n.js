@@ -155,6 +155,7 @@ const I18N = {
     waterLine: (avg, max) => `Water per tile: ${avg} · thirstiest: ${max}`,
     waterNotes: ["Light watering is enough.", "Water regularly.", "Thirsty tiles dry out fast: water them more often."],
     waterTip: (lvl) => `Water need: ${lvl}`,
+    waterHead: "Water need: 💧 low · 💧💧 medium · 💧💧💧 high",
   },
 
   pt: {
@@ -297,5 +298,6 @@ const I18N = {
     waterLine: (avg, max) => `Água por tile: ${avg} · mais sedento: ${max}`,
     waterNotes: ["Rega leve basta.", "Regue com regularidade.", "Tiles com sede alta secam rápido: regue mais vezes."],
     waterTip: (lvl) => `Necessidade de água: ${lvl}`,
+    waterHead: "Necessidade de água: 💧 baixa · 💧💧 média · 💧💧💧 alta",
   },
 };

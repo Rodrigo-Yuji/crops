@@ -153,7 +153,7 @@ button.small { padding: 2px 12px; font-size: 15px; }
 .farm-total .nv b { font-size: 22px; }
 .farm-wrap { overflow-x: auto; }
 /* Grid keeps the farm centered, undo/redo hugging its left and the size controls at the panel's right edge. */
-.farm-body { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 12px; }
+.farm-body { display: grid; grid-template-columns: 1fr minmax(0, max-content) 1fr; align-items: start; gap: 12px; }
 .farm-body > .history { justify-self: end; }
 .farm-body > .size-bar { justify-self: end; }
 .history { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; position: sticky; top: 10px; }
@@ -168,13 +168,13 @@ button.small { padding: 2px 12px; font-size: 15px; }
   .size-bar { order: -1; position: static; padding-top: 0; flex-direction: row; align-items: center; }
   .history button { flex-direction: row; gap: 6px; }
 }
-.farm { display: grid; gap: 6px; justify-content: center; padding: 10px 0; user-select: none; }
+.farm { display: grid; gap: 3px; justify-content: safe center; padding: 10px 0; user-select: none; overflow-x: auto; min-width: 0; max-width: 100%; }
 .tile {
   background:
     repeating-linear-gradient(0deg, rgba(0,0,0,.12) 0 3px, transparent 3px 9px),
     radial-gradient(ellipse at center, #4a331d, var(--soil));
-  border: 3px solid #000; border-radius: 8px 14px 10px 12px; padding: 7px 7px 4px;
-  display: flex; flex-direction: column; gap: 4px; box-shadow: 2px 3px 0 rgba(0,0,0,.5);
+  border: 3px solid #000; border-radius: 8px 14px 10px 12px; padding: 5px 5px 2px;
+  display: flex; flex-direction: column; gap: 1px; box-shadow: 2px 3px 0 rgba(0,0,0,.5);
 }
 .tile.balanced { outline: 3px solid var(--ok); outline-offset: -1px; }
 .tile.deficit { outline: 3px dashed var(--bad); outline-offset: -1px; }
@@ -189,7 +189,7 @@ button.small { padding: 2px 12px; font-size: 15px; }
 .slot .ico { width: 36px; height: 36px; }
 .slot .flag { position: absolute; right: -2px; top: -2px; }
 .tile .tinfo {
-  display: flex; justify-content: space-between; font-size: 15px; font-variant-numeric: tabular-nums;
+  display: flex; justify-content: space-between; align-items: center; font-size: 13px; line-height: 15px; font-variant-numeric: tabular-nums;
   color: var(--paper-3); padding: 0 2px; text-shadow: 1px 1px 0 #000;
 }
 .tile .tinfo .neg { color: var(--neg-lt); } .tile .tinfo .pos { color: var(--pos-lt); } .tile .tinfo .z { color: var(--paper-3); }
@@ -373,12 +373,11 @@ body[data-cvd="achromatomaly"] .dot.nut, body[data-cvd="achromatomaly"] .flag.nu
 .farm-tools button { font-size: 14px; padding: 2px 10px; }
 
 /* Pattern tag on each tile: same letter = same layout, turned or mirrored as shown */
-.farm { row-gap: 14px; }
+
 .tile { position: relative; }
 .ptag {
-  position: absolute; top: -11px; left: 50%; transform: translateX(-50%); z-index: 2; white-space: nowrap;
-  background: var(--gold); color: var(--ink); border: 2px solid #000; border-radius: 10px;
-  padding: 0 7px; font-size: 13px; line-height: 16px; font-weight: 700; cursor: help;
+  white-space: nowrap; background: var(--gold); color: var(--ink); border: 1.5px solid #000; border-radius: 8px;
+  padding: 0 5px; font-size: 12px; line-height: 13px; font-weight: 700; cursor: help; text-shadow: none;
 }
 .ptag i { font-style: normal; font-weight: 400; }
 
@@ -402,7 +401,11 @@ body[data-cvd="achromatomaly"] .dot.nut, body[data-cvd="achromatomaly"] .flag.nu
 /* Water */
 .water { margin-top: 10px; font-size: 15px; }
 .water small { display: block; color: var(--ink-soft); font-size: 14px; }
-.wdrop { font-size: 9px; letter-spacing: -1px; white-space: nowrap; cursor: help; }
+.wdrop { font-size: 8px; letter-spacing: -1px; white-space: nowrap; cursor: help; }
+.seedtable td.nm small.sz { display: flex; gap: 1px; font-size: 11px; margin-top: 1px; }
+.seedtable td.nm small.sz span.no { filter: grayscale(1); opacity: .2; }
+.seedtable .w { width: 30px; text-align: center; }
+.seedtable td.w { line-height: 1; }
 
 /* Next season */
 .next-list { list-style: none; padding: 0; margin: 0 0 6px; }
@@ -470,7 +473,7 @@ body[data-cvd="achromatomaly"] .dot.nut, body[data-cvd="achromatomaly"] .flag.nu
   .seedtable tr.seed td { border: 0; padding: 0; background: none !important; box-shadow: none !important; }
   .seedtable tr.seed.on { background: rgba(43,29,18,.22); outline: 2px solid var(--wood); }
   .seedtable td.nm { font-size: 12px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60px; }
-  .seedtable td.nm small, .seedtable td.v { display: none; }
+  .seedtable td.nm small, .seedtable td.v, .seedtable td.w { display: none; }
   .tool.erase { width: auto; margin: 0; flex: none; padding: 4px 8px; font-size: 14px; }
   .toast { bottom: 100px; width: max-content; max-width: 92vw; }
   .guide-body { grid-template-columns: 1fr; }

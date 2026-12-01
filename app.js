@@ -581,7 +581,7 @@ function applyStaticText() {
   document.querySelectorAll("[data-i18n-title]").forEach((e) => (e.title = tr[e.dataset.i18nTitle]));
   $("seasons").setAttribute("aria-label", tr.seasonAria);
   $("lang-switch").setAttribute("aria-label", tr.langAria);
-  $("seed-head").innerHTML = `<th colspan="2"></th>` +
+  $("seed-head").innerHTML = `<th colspan="2"></th><th class="w" title="${tr.waterHead}">💧</th>` +
     tr.nutLetters.map((l, k) => `<th title="${tr.nutNames[k]}">${l}</th>`).join("");
   $("rules").innerHTML = tr.rules.map((r) => `<li>${r}</li>`).join("");
 }
@@ -725,7 +725,9 @@ function renderPalette() {
     row.tabIndex = 0;
     row.title = tr.seasonsTip(seasonList(c));
     row.innerHTML = `<td class="ic">${cropIcon(c.id, 28)}</td>
-      <td class="nm">${cropName(c.id)}<small>${off ? tr.outOfSeason : seasonList(c)} <span class="wdrop" title="${tr.waterTip(tr.waterLevels[waterLevel(c.water)])}">${drops(waterLevel(c.water))}</span></small></td>
+      <td class="nm">${cropName(c.id)}<small class="sz">${SEASONS.map((s) =>
+        `<span class="${c.seasons.includes(s.id) ? "" : "no"}">${s.icon}</span>`).join("")}</small></td>
+      <td class="w" title="${tr.waterTip(tr.waterLevels[waterLevel(c.water)])}"><span class="wdrop lv${waterLevel(c.water)}">${drops(waterLevel(c.water))}</span></td>
       ${c.n.map((v) => `<td class="v ${cls(v)}">${sign(v)}</td>`).join("")}`;
     const pick = () => { state.tool = c.id; renderPalette(); };
     row.onclick = pick;
@@ -760,10 +762,10 @@ function renderFarm() {
     const info = tiles[t];
     const box = el("div", `tile${info.count ? (info.plantDeficit ? " deficit" : " balanced") : ""}`);
     const pat = patterns[t];
+    let tag = null;
     if (pat && multi) {
-      const tag = el("span", "ptag", `${pat.letter}${pat.sym ? ` <i>${SYM_ICONS[pat.sym]}</i>` : ""}`);
+      tag = el("span", "ptag", `${pat.letter}${pat.sym ? ` <i>${SYM_ICONS[pat.sym]}</i>` : ""}`);
       tag.title = tr.patternTitle(pat.letter, tr.symNames[pat.sym]);
-      box.append(tag);
     }
     const slots = el("div", "slots");
     tile.forEach((id, i) => {
@@ -790,6 +792,7 @@ function renderFarm() {
     box.append(slots);
     const ti = el("div", "tinfo", L.map((l, k) => nutSpan(info.sum[k], l)).join("") + `<span>${info.count}/9</span>`);
     ti.title = tr.tileInfoTitle;
+    if (tag) ti.insertBefore(tag, ti.lastChild);
     box.append(ti);
     farm.append(box);
   });
@@ -1030,6 +1033,28 @@ function iconImage(id) {
   return iconImgCache[id];
 }
 
+const SEASON_TINT = { autumn: "#b4501a", winter: "#4f7396", spring: "#c0507f", summer: "#d08a10" };
+function seasonArtSvg(season) {
+  const ns = 'xmlns="http://www.w3.org/2000/svg"';
+  if (season === "autumn") return leafSvg(64, "#c0561a").replace("<svg ", `<svg ${ns} `);
+  if (season === "winter") return snowSvg(64).replace("<svg ", `<svg ${ns} `);
+  if (season === "spring")
+    return `<svg ${ns} viewBox="0 0 24 24" width="64" height="64">${[0, 72, 144, 216, 288].map((a) =>
+      `<ellipse cx="12" cy="6.5" rx="3.6" ry="5" fill="#f2a7c3" stroke="#b04a78" stroke-width=".8" transform="rotate(${a} 12 12)"/>`).join("")}` +
+      `<circle cx="12" cy="12" r="3" fill="#f5c842" stroke="#b08a12" stroke-width=".8"/></svg>`;
+  return `<svg ${ns} viewBox="0 0 24 24" width="64" height="64"><g stroke="#e08a10" stroke-width="1.8" stroke-linecap="round">` +
+    [0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<path d="M12 1.5v3.5" transform="rotate(${a} 12 12)"/>`).join("") +
+    `</g><circle cx="12" cy="12" r="5.6" fill="#f5c842" stroke="#e08a10" stroke-width="1.2"/></svg>`;
+}
+function svgImage(svg) {
+  return new Promise((res) => {
+    const img = new Image();
+    img.onload = () => res(img);
+    img.onerror = () => res(null);
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  });
+}
+
 async function exportPng() {
   const tr = T();
   const { tiles: info, plants } = analyze();
@@ -1040,8 +1065,8 @@ async function exportPng() {
   const v = (name) => css.getPropertyValue(name).trim();
   const FLAG = { ok: [v("--st-ok"), "✓"], fam: [v("--st-fam"), "!"], nut: [v("--st-nut"), "−"], sea: [v("--st-sea"), "✱"] };
 
-  const S = 46, G = 4, P = 8, TW = 3 * S + 2 * G + 2 * P, TH = TW + 20, GAP = 18, M = 26, HEAD = 88, FOOT = 34;
-  const W = Math.max(M * 2 + state.cols * TW + (state.cols - 1) * GAP, 420);
+  const S = 46, G = 4, P = 8, TW = 3 * S + 2 * G + 2 * P, TH = TW + 20, GAP = 4, M = 26, HEAD = 84, FOOT = 34;
+  const W = Math.max(M * 2 + state.cols * TW + (state.cols - 1) * GAP, 620);
   const H = HEAD + state.rows * TH + (state.rows - 1) * GAP + FOOT + M;
   const scale = 2;
   const cv = document.createElement("canvas");
@@ -1064,6 +1089,17 @@ async function exportPng() {
   ctx.font = '17px "Patrick Hand", cursive';
   ctx.fillStyle = "#5c4530";
   ctx.fillText(tr.pngSub(seasonName(state.season), state.rows, state.cols, ready, plants.length), M, 64);
+
+  // Season badge in the top-right corner, so readers see at once which season the plan is for.
+  const art = await svgImage(seasonArtSvg(state.season));
+  const tint = SEASON_TINT[state.season];
+  const bx = W - M - 34, by = 40;
+  ctx.fillStyle = tint + "33"; ctx.strokeStyle = tint; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(bx, by, 28, 0, 7); ctx.fill(); ctx.stroke();
+  if (art) ctx.drawImage(art, bx - 20, by - 20, 40, 40);
+  ctx.textAlign = "right"; ctx.fillStyle = tint; ctx.font = '22px "Caveat Brush", cursive';
+  ctx.fillText(seasonName(state.season), bx - 36, by + 8);
+  ctx.textAlign = "left";
 
   const x0 = (W - (state.cols * TW + (state.cols - 1) * GAP)) / 2;
   state.tiles.forEach((tile, t) => {
@@ -1089,16 +1125,18 @@ async function exportPng() {
     });
     ctx.textAlign = "left"; ctx.font = '15px "Patrick Hand", cursive'; ctx.fillStyle = "#c9ad76";
     const L = tr.nutLetters;
-    ctx.fillText(L.map((l, k) => l + sign(info[t].sum[k])).join("  ") + `   ${info[t].count}/9`, x + P, y + TH - 7);
+    ctx.fillText(L.map((l, k) => l + sign(info[t].sum[k])).join(" "), x + P, y + TH - 7);
+    ctx.textAlign = "right";
+    ctx.fillText(`${info[t].count}/9`, x + TW - P, y + TH - 7);
     const pat = patterns[t];
     if (pat && multi) {
       const label = pat.letter + (pat.sym ? " " + SYM_ICONS[pat.sym] : "");
-      ctx.font = 'bold 14px "Patrick Hand", cursive';
-      const w = ctx.measureText(label).width + 14;
-      ctx.fillStyle = "#f0c35a"; ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.roundRect(x + TW / 2 - w / 2, y - 9, w, 18, 9); ctx.fill(); ctx.stroke();
+      ctx.font = 'bold 13px "Patrick Hand", cursive';
+      const w = ctx.measureText(label).width + 10, cx = x + TW * 0.66;
+      ctx.fillStyle = "#f0c35a"; ctx.strokeStyle = "#000"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(cx - w / 2, y + TH - 20, w, 15, 7); ctx.fill(); ctx.stroke();
       ctx.fillStyle = "#2b1d12"; ctx.textAlign = "center";
-      ctx.fillText(label, x + TW / 2, y + 4);
+      ctx.fillText(label, cx, y + TH - 8);
     }
   });
 
