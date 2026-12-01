@@ -68,7 +68,13 @@ const LAYOUTS = (() => {
   const out = { square: build("square", "square", square) };
   let pos = hex0;
   for (const deg of [0, 90, 180, 270]) {
-    out[`hex${deg}`] = build(`hex${deg}`, "hex", pos, deg);
+    const L = build(`hex${deg}`, "hex", pos, deg);
+    // Neighbouring tiles interlock: across the rows, every other tile is the pattern
+    // flipped (2-3-2-3 next to 3-2-3-2). Mound i of a flipped tile is the flip of mound i.
+    const rowsAcross = deg % 180 === 0; // rows run left-right: alternate by tile column
+    L.alt = pos.map(rowsAcross ? ([x, y]) => [x, 4 - y] : ([x, y]) => [4 - x, y]);
+    L.altAxis = rowsAcross ? "col" : "row";
+    out[`hex${deg}`] = L;
     pos = pos.map(ROT_CW);
   }
   // Turning a hex tile 90° clockwise: where each mound of one turn lands in the next.
@@ -116,9 +122,16 @@ function resizeTiles(rows, cols) {
 // ---------- Geometry ----------
 let neighbors = [];  // per global mound index (t*SLOTS+i): mounds within the family radius
 
+// Mound positions of tile t (hex tiles alternate with their flipped pattern).
+function tilePos(t) {
+  if (!LAY.alt) return LAY.pos;
+  const k = LAY.altAxis === "col" ? t % state.cols : Math.floor(t / state.cols);
+  return k % 2 ? LAY.alt : LAY.pos;
+}
+
 function slotXY(t, i) {
   const tr = Math.floor(t / state.cols), tc = t % state.cols;
-  const [x, y] = LAY.pos[i];
+  const [x, y] = tilePos(t)[i];
   return [tc * RULES.tileUnits + x, tr * RULES.tileUnits + y];
 }
 
@@ -539,17 +552,27 @@ const transformTile = (tile, s) => permuteTile(tile, LAY.syms[s]);
 const tileKey = (tile) => tile.map((x) => x || ".").join(",");
 const patLetter = (p) => (p < 26 ? LETTERS[p].toUpperCase() : String(p + 1));
 
+// Compared by where the seeds really sit in the tile (hex tiles alternate with their
+// flipped pattern, so the same mound numbers can mean a mirrored picture).
 function tilePatterns() {
-  const refs = []; // { key set, tile }
-  return state.tiles.map((tile) => {
+  const geoKey = (plants) => plants.map(([x, y, id]) => `${x.toFixed(2)},${y.toFixed(2)}:${id}`).sort().join("|");
+  const refs = []; // seeds of each reference tile as [x, y, id]
+  return state.tiles.map((tile, t) => {
     if (!tile.some(Boolean)) return null;
-    for (let p = 0; p < refs.length; p++) {
-      for (let s = 0; s < LAY.syms.length; s++)
-        if (tileKey(transformTile(refs[p], s)) === tileKey(tile)) return { letter: patLetter(p), sym: LAY.symIds[s] };
-    }
-    refs.push(tile.slice());
+    const pos = tilePos(t);
+    const plants = tile.map((id, i) => [pos[i][0], pos[i][1], id]).filter((p) => p[2]);
+    const key = geoKey(plants);
+    for (let p = 0; p < refs.length; p++)
+      for (let s = 0; s < TILE_SYMS.length; s++)
+        if (geoKey(refs[p].map(([x, y, id]) => [...TILE_SYMS[s]([x, y]), id])) === key) return { letter: patLetter(p), sym: s };
+    refs.push(plants);
     return { letter: patLetter(refs.length - 1), sym: 0 };
   });
+}
+// Planting order for tile t: column by column (left to right), top to bottom.
+function tileOrder(t) {
+  const pos = tilePos(t);
+  return pos.map((_, i) => i).sort((i, j) => Math.round((pos[i][0] - pos[j][0]) * 100) || pos[i][1] - pos[j][1]);
 }
 // Tags only help when tiles differ; if every tile is the same as drawn, they are noise.
 const showPatternTags = (patterns) => patterns.some((p) => p && (p.letter !== "A" || p.sym));
@@ -871,8 +894,8 @@ function changeLayout(id) {
 }
 
 // Hexagonal mounds sit at their real spots inside the 4×4 tile.
-function placeMound(node, i) {
-  const [x, y] = LAY.pos[i];
+function placeMound(node, i, t) {
+  const [x, y] = tilePos(t)[i];
   node.style.left = `${(x / RULES.tileUnits) * 100}%`;
   node.style.top = `${(y / RULES.tileUnits) * 100}%`;
 }
@@ -910,7 +933,7 @@ function renderFarm() {
     const slots = el("div", `slots ${LAY.kind}`);
     tile.forEach((id, i) => {
       const s = el("button", "slot");
-      if (LAY.kind === "hex") placeMound(s, i);
+      if (LAY.kind === "hex") placeMound(s, i, t);
       s.setAttribute("aria-label", id ? cropName(id) : tr.emptyMound);
       if (id) {
         const p = byG.get(t * SLOTS + i);
@@ -1138,10 +1161,10 @@ function renderGuide() {
   const grid = el("div", `guide-tile ${LAY.kind}`);
   let n = 0;
   const order = new Map();
-  LAY.order.forEach((i) => { if (tile[i]) order.set(i, ++n); });
+  tileOrder(guideAt).forEach((i) => { if (tile[i]) order.set(i, ++n); });
   tile.forEach((id, i) => {
     const g = el("div", "gslot", id ? `${cropIcon(id, 40)}<b>${order.get(i)}</b>` : "");
-    if (LAY.kind === "hex") placeMound(g, i);
+    if (LAY.kind === "hex") placeMound(g, i, guideAt);
     grid.append(g);
   });
   cur.append(grid);
@@ -1258,7 +1281,8 @@ async function exportPng() {
     ctx.strokeStyle = info[t].count ? (info[t].plantDeficit ? v("--bad") : v("--ok")) : "#000";
     ctx.stroke();
     tile.forEach((id, i) => {
-      const cx = x + P + (LAY.pos[i][0] / RULES.tileUnits) * IW, cy = y + P + (LAY.pos[i][1] / RULES.tileUnits) * IW;
+      const [px, py] = tilePos(t)[i];
+      const cx = x + P + (px / RULES.tileUnits) * IW, cy = y + P + (py / RULES.tileUnits) * IW;
       ctx.fillStyle = "#5a3e24"; ctx.beginPath(); ctx.arc(cx, cy + 1, S / 2 - 1, 0, 7); ctx.fill();
       ctx.fillStyle = "#1c120a"; ctx.beginPath(); ctx.arc(cx, cy + 2, S / 2 - 7, 0, 7); ctx.fill();
       if (!id) return;
