@@ -338,28 +338,44 @@ function applyStaticText() {
   $("rules").innerHTML = tr.rules.map((r) => `<li>${r}</li>`).join("");
 }
 
+const LANGS = [["en", "EN", "English"], ["pt", "PT", "Português"]];
+
+function setLangOpen(open) {
+  $("lang-list").hidden = !open;
+  $("lang-btn").setAttribute("aria-expanded", open);
+}
+
 function renderLang() {
-  const box = $("lang-switch");
-  box.innerHTML = "";
-  for (const [id, label] of [["en", "EN"], ["pt", "PT"]]) {
-    const b = el("button", id === state.lang ? "on" : "", `${FLAGS[id]}<span>${label}</span>`);
-    b.setAttribute("role", "radio");
-    b.setAttribute("aria-checked", id === state.lang);
-    b.title = id === "en" ? "English" : "Português";
-    b.onclick = () => {
+  const cur = LANGS.find(([id]) => id === state.lang);
+  const btn = $("lang-btn");
+  btn.innerHTML = `${FLAGS[cur[0]]}<span>${cur[1]}</span>`;
+  btn.title = btn.ariaLabel = `${T().langAria}: ${cur[2]}`;
+  const list = $("lang-list");
+  list.innerHTML = "";
+  for (const [id, code, name] of LANGS) {
+    const li = el("li", null, `${FLAGS[id]}<span>${code} · ${name}</span>`);
+    li.setAttribute("role", "option");
+    li.setAttribute("aria-selected", id === state.lang);
+    li.onclick = () => {
+      setLangOpen(false);
       if (state.lang === id) return;
       state.lang = id;
       try { localStorage.setItem(LANG_KEY, id); } catch {}
       renderAll();
     };
-    box.append(b);
+    list.append(li);
   }
 }
 
 function renderCvd() {
   const sel = $("cvd");
-  sel.innerHTML = CVD_TYPES.map((id) => `<option value="${id}">${T().cvd[id]}</option>`).join("");
+  // Short names in the box; the full description shows on hover.
+  sel.innerHTML = CVD_TYPES.map((id) => {
+    const full = T().cvd[id];
+    return `<option value="${id}" title="${full}">${full.split(" (")[0]}</option>`;
+  }).join("");
   sel.value = state.cvd;
+  sel.title = `${T().cvdLabel}: ${T().cvd[state.cvd]}`;
   document.body.dataset.cvd = state.cvd;
 }
 
@@ -634,6 +650,7 @@ window.addEventListener("keydown", (e) => {
 $("cvd").onchange = (e) => {
   state.cvd = e.target.value;
   document.body.dataset.cvd = state.cvd;
+  e.target.title = `${T().cvdLabel}: ${T().cvd[state.cvd]}`;
   try { localStorage.setItem(CVD_KEY, state.cvd); } catch {}
   save();
   updateUrl();
@@ -652,14 +669,9 @@ document.querySelectorAll(".step").forEach((b) => {
 });
 $("tool-erase").onclick = () => { state.tool = "erase"; renderPalette(); };
 $("btn-clear").onclick = () => { remember(); state.tiles = state.tiles.map(emptyTile); renderFarm(); };
-$("btn-optimize").onclick = () => {
-  const before = analyze().plants.filter((p) => !p.issues.includes("fam")).length;
-  remember();
-  optimize(60000);
-  renderFarm();
-  const after = analyze().plants.filter((p) => !p.issues.includes("fam")).length;
-  toast(T().toastFamily(before, after));
-};
+$("lang-btn").onclick = (e) => { e.stopPropagation(); setLangOpen($("lang-list").hidden); };
+document.addEventListener("click", (e) => { if (!$("lang-switch").contains(e.target)) setLangOpen(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") setLangOpen(false); });
 $("btn-share").onclick = async () => {
   try { await navigator.clipboard.writeText(location.href); toast(T().linkCopied); }
   catch { toast(T().copyFallback); }

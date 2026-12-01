@@ -16,10 +16,12 @@
       <p data-i18n="subtitle"></p>
     </div>
     <div class="controls">
-      <div class="lang-switch" id="lang-switch" role="radiogroup"></div>
+      <div class="lang-menu" id="lang-switch">
+        <button id="lang-btn" class="lang-btn" aria-haspopup="listbox" aria-expanded="false"></button>
+        <ul id="lang-list" class="lang-list" role="listbox" hidden></ul>
+      </div>
       <label class="cvd-select"><span data-i18n="cvdLabel"></span> <select id="cvd"></select></label>
       <div class="seasons" id="seasons" role="radiogroup"></div>
-      <button id="btn-optimize" data-i18n="optimize" data-i18n-title="optimizeTitle"></button>
       <button id="btn-clear" class="ghost" data-i18n="clear"></button>
       <button id="btn-share" class="ghost" data-i18n="copyLink" data-i18n-title="copyLinkTitle"></button>
     </div>
@@ -46,18 +48,19 @@
         <div id="summary-inline" class="summary-inline"></div>
       </div>
       <div class="size-bar">
-        <span class="size-title" data-i18n="farmSize"></span>
-        <div class="stepper">
-          <span class="step-label" data-i18n="rows"></span>
-          <button class="step" data-dim="rows" data-delta="-1">−</button>
-          <output id="rows" class="step-val">2</output>
-          <button class="step" data-dim="rows" data-delta="1">+</button>
-        </div>
-        <div class="stepper">
-          <span class="step-label" data-i18n="cols"></span>
-          <button class="step" data-dim="cols" data-delta="-1">−</button>
-          <output id="cols" class="step-val">2</output>
-          <button class="step" data-dim="cols" data-delta="1">+</button>
+        <div class="steppers">
+          <div class="stepper">
+            <span class="step-label" data-i18n="rows"></span>
+            <button class="step" data-dim="rows" data-delta="-1">−</button>
+            <output id="rows" class="step-val">2</output>
+            <button class="step" data-dim="rows" data-delta="1">+</button>
+          </div>
+          <div class="stepper">
+            <span class="step-label" data-i18n="cols"></span>
+            <button class="step" data-dim="cols" data-delta="-1">−</button>
+            <output id="cols" class="step-val">2</output>
+            <button class="step" data-dim="cols" data-delta="1">+</button>
+          </div>
         </div>
         <span id="size-tiles" class="size-tiles"></span>
       </div>
