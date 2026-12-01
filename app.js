@@ -70,9 +70,12 @@ const LAYOUTS = (() => {
   for (const deg of [0, 90, 180, 270]) {
     const L = build(`hex${deg}`, "hex", pos, deg);
     // Neighbouring tiles interlock: across the rows, every other tile is the pattern
-    // flipped (2-3-2-3 next to 3-2-3-2). Mound i of a flipped tile is the flip of mound i.
+    // flipped (2-3-2-3 next to 3-2-3-2) and slid half a mound back toward the previous
+    // tile, so its rows of 3 fill the gaps of the neighbour's rows of 2 and the lattice
+    // keeps its 4/3 spacing across the border (the zigzag edge seen in game).
+    // Mound i of a flipped tile is the flipped, slid mound i.
     const rowsAcross = deg % 180 === 0; // rows run left-right: alternate by tile column
-    L.alt = pos.map(rowsAcross ? ([x, y]) => [x, 4 - y] : ([x, y]) => [4 - x, y]);
+    L.alt = pos.map(rowsAcross ? ([x, y]) => [x - a / 2, 4 - y] : ([x, y]) => [4 - x, y - a / 2]);
     L.altAxis = rowsAcross ? "col" : "row";
     out[`hex${deg}`] = L;
     pos = pos.map(ROT_CW);
