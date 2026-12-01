@@ -227,19 +227,64 @@ function companionsFor(focusId) {
 
 function generate(parts, m) {
   const list = [];
-  parts.forEach((p) => { for (let q = 0; q < p.k * m; q++) list.push(p.id); });
-  // Start with one column per plant, mirroring neighbouring tiles so equal columns meet.
-  state.tiles = state.tiles.map((_, t) => {
-    const tile = emptyTile();
-    const tc = t % state.cols;
-    list.forEach((id, q) => {
-      let col = Math.floor(q / 3), row = q % 3;
-      if (tc % 2 === 1) col = 2 - col;
-      tile[row * 3 + col] = id;
-    });
-    return tile;
+  // Try tidy patterns first (one crop per row or column, the same in every tile, or
+  // mirrored), so the layout is easy to copy in game. Only fall back to the shuffling
+  // optimizer when no tidy pattern completes as many families.
+  const orders = permutations(parts).slice(0, 24);
+  let best = null;
+  for (const order of orders) {
+    const list = [];
+    order.forEach((p) => { for (let q = 0; q < p.k * m; q++) list.push(p.id); });
+    // Partial tiles may start at the far corner, so with mirroring the last (rarest)
+    // plants of four tiles meet where those tiles touch.
+    for (const start of [...new Set([0, SLOTS - list.length])])
+    for (const byRow of [true, false])
+      for (const mirror of ["none", "axis", "both"]) {
+        state.tiles = state.tiles.map((_, t) => {
+          const tile = emptyTile();
+          const tr = Math.floor(t / state.cols), tc = t % state.cols;
+          list.forEach((id, idx) => {
+            const q = idx + start;
+            let row = Math.floor(q / 3), col = q % 3;
+            if (!byRow) [row, col] = [col, row];
+            const flipRow = tr % 2 === 1 && (mirror === "both" || (mirror === "axis" && byRow));
+            const flipCol = tc % 2 === 1 && (mirror === "both" || (mirror === "axis" && !byRow));
+            if (flipRow) row = 2 - row;
+            if (flipCol) col = 2 - col;
+            tile[row * 3 + col] = id;
+          });
+          return tile;
+        });
+        const done = familiesComplete();
+        if (!best || done > best.done) best = { done, tiles: state.tiles.map((x) => x.slice()) };
+      }
+  }
+  state.tiles = best.tiles.map((x) => x.slice());
+  if (best.done < countPlants()) {
+    optimize(60000);
+    if (familiesComplete() <= best.done) state.tiles = best.tiles;
+  }
+}
+
+function permutations(arr) {
+  if (arr.length <= 1) return [arr.slice()];
+  const out = [];
+  arr.forEach((x, i) => {
+    for (const rest of permutations(arr.filter((_, j) => j !== i))) out.push([x, ...rest]);
   });
-  optimize(60000);
+  return out;
+}
+function countPlants() { return state.tiles.reduce((a, t) => a + t.filter(Boolean).length, 0); }
+function familiesComplete() {
+  let n = 0;
+  for (let g = 0; g < state.tiles.length * SLOTS; g++) {
+    const id = cropAt(g);
+    if (!id) continue;
+    let fam = 1;
+    for (const h of neighbors[g]) if (cropAt(h) === id) fam++;
+    if (fam >= RULES.familyMin) n++;
+  }
+  return n;
 }
 
 
