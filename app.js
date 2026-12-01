@@ -31,17 +31,21 @@ const TILE_SYMS = [
   ([x, y]) => [y, x], ([x, y]) => [4 - y, x], ([x, y]) => [y, 4 - x], ([x, y]) => [4 - y, 4 - x],
 ];
 const ROT_CW = TILE_SYMS[5];
+const HEX_STEP = 1.6; // mounds in a hex row: 5 per 8 units, so the grid repeats across tiles
+const HEX_OVER = HEX_STEP / 2 - 0.4; // how far a row of 3 reaches past the tile edge (0.4)
 const LAYOUTS = (() => {
   const U = RULES.tileUnits, a = U / 3;
   const square = [];
   for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) square.push([(c + 0.5) * a, (r + 0.5) * a]);
-  // The hex lattice runs on across tiles: rows 1 unit apart, mounds 4/3 apart in a
-  // row, so the last mound of one tile and the first of the next are as close as
-  // mounds inside a tile. Rows of 3 sit at 2/3, 2, 10/3; rows of 2 between them.
+  // The hex lattice runs on across tiles: rows 1 unit apart, mounds HEX_STEP (1.6)
+  // apart in a row. Side by side, a tile's row of 2 meets the neighbour's row of 3
+  // (tiles alternate 2-3-2-3 / 3-2-3-2), so 5 mounds share each 8 units of row and
+  // the spacing stays the same across the border. Rows of 3 sit at 0.4, 2, 3.6;
+  // rows of 2 at 1.2, 2.8.
   const hex0 = [];
   [2, 3, 2, 3].forEach((n, r) => {
     const y = 0.5 + r;
-    for (let k = 0; k < n; k++) hex0.push([n === 3 ? (k + 0.5) * a : (k + 1) * a, y]);
+    for (let k = 0; k < n; k++) hex0.push([2 + (k - (n - 1) / 2) * HEX_STEP, y]);
   });
   const near = (p, q) => Math.abs(p[0] - q[0]) < 0.01 && Math.abs(p[1] - q[1]) < 0.01;
   // Index of each position after a transform, or null if it leaves the pattern.
@@ -70,12 +74,10 @@ const LAYOUTS = (() => {
   for (const deg of [0, 90, 180, 270]) {
     const L = build(`hex${deg}`, "hex", pos, deg);
     // Neighbouring tiles interlock: across the rows, every other tile is the pattern
-    // flipped (2-3-2-3 next to 3-2-3-2) and slid half a mound back toward the previous
-    // tile, so its rows of 3 fill the gaps of the neighbour's rows of 2 and the lattice
-    // keeps its 4/3 spacing across the border (the zigzag edge seen in game).
-    // Mound i of a flipped tile is the flipped, slid mound i.
+    // flipped (2-3-2-3 next to 3-2-3-2). Mound i of a flipped tile is the flip of mound i.
     const rowsAcross = deg % 180 === 0; // rows run left-right: alternate by tile column
-    L.alt = pos.map(rowsAcross ? ([x, y]) => [x - a / 2, 4 - y] : ([x, y]) => [4 - x, y - a / 2]);
+    L.alt = pos.map(rowsAcross ? ([x, y]) => [x, 4 - y] : ([x, y]) => [4 - x, y]);
+    L.rowsAcross = rowsAcross;
     L.altAxis = rowsAcross ? "col" : "row";
     out[`hex${deg}`] = L;
     pos = pos.map(ROT_CW);
@@ -896,6 +898,31 @@ function changeLayout(id) {
   if (lost) toast(T().layoutLost(lost));
 }
 
+// Outline of a hex tile, in tile units: each row of mounds reaches half a step past
+// its end mounds, so rows of 3 stick out of the 4×4 square and rows of 2 sit inside.
+// The flipped neighbour's rows do the opposite, so the two outlines fit together.
+function hexOutline(t) {
+  const pos = tilePos(t), h = HEX_STEP / 2, across = LAY.rowsAcross;
+  const key = across ? (p) => p[1] : (p) => p[0];
+  const along = across ? (p) => p[0] : (p) => p[1];
+  const rows = [...new Set(pos.map((p) => key(p).toFixed(3)))].map(Number).sort((a, b) => a - b);
+  const ext = rows.map((r) => {
+    const v = pos.filter((p) => Math.abs(key(p) - r) < 0.01).map(along);
+    return [Math.min(...v) - h, Math.max(...v) + h];
+  });
+  const n = rows.length - 1;
+  const pts = [[ext[0][0], 0], ...rows.map((r, i) => [ext[i][0], r]), [ext[n][0], 4],
+    [ext[n][1], 4], ...rows.map((r, i) => [ext[n - i][1], rows[n - i]]), [ext[0][1], 0]];
+  return across ? pts : pts.map(([u, v]) => [v, u]);
+}
+function hexShapeSvg(t) {
+  const o = HEX_OVER, across = LAY.rowsAcross;
+  const vb = across ? `${-o} 0 ${4 + 2 * o} 4` : `0 ${-o} 4 ${4 + 2 * o}`;
+  const pts = hexOutline(t).map(([x, y]) => `${+x.toFixed(3)},${+y.toFixed(3)}`).join(" ");
+  return `<svg class="tshape ${across ? "rows" : "cols"}" viewBox="${vb}" preserveAspectRatio="none" aria-hidden="true">` +
+    `<polygon points="${pts}" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
 // Hexagonal mounds sit at their real spots inside the 4×4 tile.
 function placeMound(node, i, t) {
   const [x, y] = tilePos(t)[i];
@@ -933,6 +960,7 @@ function renderFarm() {
       tag = el("span", "ptag", `${pat.letter}${pat.sym ? ` <i>${SYM_ICONS[pat.sym]}</i>` : ""}`);
       tag.title = tr.patternTitle(pat.letter, tr.symNames[pat.sym]);
     }
+    if (LAY.kind === "hex") box.insertAdjacentHTML("afterbegin", hexShapeSvg(t));
     const slots = el("div", `slots ${LAY.kind}`);
     tile.forEach((id, i) => {
       const s = el("button", "slot");
@@ -1237,7 +1265,9 @@ async function exportPng() {
   // S: mound size; IW: inner tile width (the 4×4 units). Hex mounds are closer, so the tile is wider.
   const hex = LAY.kind === "hex";
   // Tiles nearly touch, as in game (the mound grid runs on across tiles).
-  const S = hex ? 42 : 46, IW = hex ? 184 : 146, P = 2, TW = IW + 2 * P, TH = TW + 20, GAP = 1, M = 26, HEAD = 84, FOOT = 34;
+  // Hex tiles sit exactly 4 units apart with zigzag outlines that fit together (the
+  // F/C/M strip goes inside the tile); square tiles keep a thin frame and strip.
+  const S = hex ? 42 : 46, IW = hex ? 184 : 146, P = hex ? 0 : 2, TW = IW + 2 * P, TH = hex ? IW : TW + 20, GAP = hex ? 0 : 1, M = 34, HEAD = 92, FOOT = 34;
   const W = Math.max(M * 2 + state.cols * TW + (state.cols - 1) * GAP, 620);
   const H = HEAD + state.rows * TH + (state.rows - 1) * GAP + FOOT + M;
   const scale = 2;
@@ -1275,14 +1305,27 @@ async function exportPng() {
   ctx.textAlign = "left";
 
   const x0 = (W - (state.cols * TW + (state.cols - 1) * GAP)) / 2;
+  const statusColor = (t) => (info[t].count ? (info[t].plantDeficit ? v("--bad") : v("--ok")) : "#000");
+  if (hex) {
+    // All outlines first, so no tile's soil covers a neighbour's edge mounds.
+    const u = IW / RULES.tileUnits;
+    state.tiles.forEach((_, t) => {
+      const x = x0 + (t % state.cols) * TW, y = HEAD + Math.floor(t / state.cols) * TH;
+      ctx.beginPath();
+      hexOutline(t).forEach(([px, py], k) => (k ? ctx.lineTo : ctx.moveTo).call(ctx, x + px * u, y + py * u));
+      ctx.closePath();
+      ctx.fillStyle = "#3b2817"; ctx.fill();
+      ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.strokeStyle = statusColor(t); ctx.stroke();
+    });
+  }
   state.tiles.forEach((tile, t) => {
     const r = Math.floor(t / state.cols), c = t % state.cols;
     const x = x0 + c * (TW + GAP), y = HEAD + r * (TH + GAP);
-    ctx.fillStyle = "#3b2817";
-    ctx.beginPath(); ctx.roundRect(x, y, TW, TH, 10); ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = info[t].count ? (info[t].plantDeficit ? v("--bad") : v("--ok")) : "#000";
-    ctx.stroke();
+    if (!hex) {
+      ctx.fillStyle = "#3b2817";
+      ctx.beginPath(); ctx.roundRect(x, y, TW, TH, 10); ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = statusColor(t); ctx.stroke();
+    }
     tile.forEach((id, i) => {
       const [px, py] = tilePos(t)[i];
       const cx = x + P + (px / RULES.tileUnits) * IW, cy = y + P + (py / RULES.tileUnits) * IW;
@@ -1298,11 +1341,14 @@ async function exportPng() {
       ctx.fillStyle = "#1d1208"; ctx.font = "bold 11px system-ui, sans-serif"; ctx.textAlign = "center";
       ctx.fillText(sym, cx + S / 2 - 6, cy - S / 2 + 10);
     });
+    // Hex: the strip sits inside the tile, inset from the zigzag edge, on a dark band.
+    const inset = hex ? 0.4 * IW / RULES.tileUnits + 3 : 7;
+    if (hex) { ctx.fillStyle = "rgba(20,12,6,.7)"; ctx.fillRect(x + inset - 3, y + TH - 19, TW - 2 * inset + 6, 17); }
     ctx.textAlign = "left"; ctx.font = '15px "Patrick Hand", cursive'; ctx.fillStyle = "#c9ad76";
     const L = tr.nutLetters;
-    ctx.fillText(L.map((l, k) => l + sign(info[t].sum[k])).join(" "), x + 7, y + TH - 7);
+    ctx.fillText(L.map((l, k) => l + sign(info[t].sum[k])).join(" "), x + inset, y + TH - 7);
     ctx.textAlign = "right";
-    ctx.fillText(`${info[t].count}/${SLOTS}`, x + TW - 7, y + TH - 7);
+    ctx.fillText(`${info[t].count}/${SLOTS}`, x + TW - inset, y + TH - 7);
     const pat = patterns[t];
     if (pat && multi) {
       const label = pat.letter + (pat.sym ? " " + SYM_ICONS[pat.sym] : "");

@@ -543,3 +543,22 @@ body[data-cvd="achromatomaly"] .dot.nut, body[data-cvd="achromatomaly"] .flag.nu
   background: linear-gradient(transparent, rgba(20,12,6,.75) 55%); border-radius: 0 0 4px 4px;
 }
 .tile.square .ptag { pointer-events: auto; font-size: 10px; line-height: 11px; padding: 0 4px; }
+/* Hex tiles: the outline is cut to the zigzag of the mound rows (drawn as an SVG
+   behind the mounds), and tiles sit exactly 4 units apart so the outlines fit
+   together and the mound grid keeps the same spacing across tiles. */
+:root { --hu: 46px; } /* one game unit on screen, hex layout */
+@media (max-width: 760px) { :root { --hu: 37px; } }
+.tile .slots.hex { width: calc(var(--hu) * 4); height: calc(var(--hu) * 4); }
+.farm:has(.tile.hex) { gap: 0; padding: calc(var(--hu) * .4 + 6px) calc(var(--hu) * .4 + 6px); }
+.tile.hex {
+  position: relative; padding: 0; gap: 0; border: 0; border-radius: 0; background: none; box-shadow: none;
+  outline: none !important;
+}
+.tile.hex .tshape { position: absolute; z-index: 0; pointer-events: none; overflow: visible; }
+.tile.hex .tshape.rows { left: calc(var(--hu) * -.4); top: 0; width: calc(var(--hu) * 4.8); height: calc(var(--hu) * 4); }
+.tile.hex .tshape.cols { top: calc(var(--hu) * -.4); left: 0; width: calc(var(--hu) * 4); height: calc(var(--hu) * 4.8); }
+.tile.hex .tshape polygon { fill: var(--soil); stroke: #000; stroke-width: 2; stroke-linejoin: round; }
+.tile.hex.balanced .tshape polygon { stroke: var(--ok); }
+.tile.hex.deficit .tshape polygon { stroke: var(--bad); stroke-dasharray: 6 4; }
+.tile.hex .slots.hex { z-index: 1; }
+.tile.hex .tinfo { z-index: 2; left: calc(var(--hu) * .4); right: calc(var(--hu) * .4); border-radius: 4px 4px 0 0; }
