@@ -260,10 +260,124 @@ function generate(parts, m) {
       }
   }
   state.tiles = best.tiles.map((x) => x.slice());
-  if (best.done < countPlants()) {
-    optimize(60000);
-    if (familiesComplete() <= best.done) state.tiles = best.tiles;
+  const total = countPlants();
+  if (best.done < total) {
+    // Every tile keeps the same seeds (so nutrients stay balanced), but each may use
+    // a rotated or mirrored version of a tidy pattern, so lone plants can gather where
+    // tiles meet (for example toward the middle of the farm).
+    const tidy = tidyVariants(parts, m, best.tiles);
+    if (tidy.done > best.done) best = tidy;
+    state.tiles = best.tiles.map((x) => x.slice());
   }
+  if (best.done < total) {
+    optimize(60000);
+    if (familiesComplete() <= best.done) state.tiles = best.tiles.map((x) => x.slice());
+  }
+}
+
+const SYMS = [
+  (r, c) => [r, c], (r, c) => [r, 2 - c], (r, c) => [2 - r, c], (r, c) => [2 - r, 2 - c],
+  (r, c) => [c, r], (r, c) => [c, 2 - r], (r, c) => [2 - c, r], (r, c) => [2 - c, 2 - r],
+];
+
+function tidyVariants(parts, m, startTiles) {
+  // All tidy layouts of one tile: seeds grouped in columns, any starting slot,
+  // under every rotation/mirror.
+  const index = new Map();
+  const temps = [];
+  const add = (tile) => {
+    const key = tile.map((x) => x || ".").join(",");
+    if (index.has(key)) return index.get(key);
+    let tidyScore = 0;
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+      const id = tile[r * 3 + c];
+      if (!id) continue;
+      if (r < 2 && tile[(r + 1) * 3 + c] === id) tidyScore += 2;
+      if (c < 2 && tile[r * 3 + c + 1] === id) tidyScore += 1;
+    }
+    index.set(key, temps.length);
+    temps.push({ tile, tidyScore });
+    return temps.length - 1;
+  };
+  for (const order of permutations(parts).slice(0, 24)) {
+    const list = [];
+    order.forEach((p) => { for (let q = 0; q < p.k * m; q++) list.push(p.id); });
+    for (let start = 0; start <= SLOTS - list.length; start++)
+      for (const sym of SYMS) {
+        const tile = emptyTile();
+        list.forEach((id, idx) => {
+          const q = idx + start;
+          const [r, c] = sym(q % 3, Math.floor(q / 3));
+          tile[r * 3 + c] = id;
+        });
+        add(tile);
+      }
+  }
+
+  const T = state.tiles.length, R = state.rows, C = state.cols;
+  const choice = startTiles.map((tile) => add(tile.slice()));
+  const around = [], ortho = [];
+  for (let t = 0; t < T; t++) {
+    const tr = Math.floor(t / C), tc = t % C;
+    around[t] = []; ortho[t] = [];
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      const r = tr + dr, c = tc + dc;
+      if (r < 0 || c < 0 || r >= R || c >= C) continue;
+      around[t].push(r * C + c);
+      if (Math.abs(dr) + Math.abs(dc) === 1) ortho[t].push(r * C + c);
+    }
+  }
+  const apply = (t) => { state.tiles[t] = temps[choice[t]].tile.slice(); };
+  for (let t = 0; t < T; t++) apply(t);
+
+  const localScore = (t) => {
+    let s = 0;
+    for (const u of around[t]) {
+      for (let i = 0; i < SLOTS; i++) {
+        const g = u * SLOTS + i, id = cropAt(g);
+        if (!id) continue;
+        let fam = 1;
+        for (const h of neighbors[g]) if (cropAt(h) === id) fam++;
+        if (fam >= RULES.familyMin) s += 1000;
+      }
+    }
+    for (const u of ortho[t]) if (choice[u] === choice[t]) s += 6;
+    return s + temps[choice[t]].tidyScore;
+  };
+
+  let bestDone = familiesComplete(), bestChoice = choice.slice();
+  const iters = Math.min(40000, 1500 * T);
+  for (let it = 0; it < iters && bestDone < countPlants(); it++) {
+    const temp = 400 * (1 - it / iters) + 1;
+    const t = Math.floor(Math.random() * T);
+    const old = choice[t];
+    const before = localScore(t);
+    choice[t] = Math.floor(Math.random() * temps.length);
+    apply(t);
+    const delta = localScore(t) - before;
+    if (delta >= 0 || Math.random() < Math.exp(delta / temp)) {
+      if (delta > 0) {
+        const done = familiesComplete();
+        if (done > bestDone) { bestDone = done; bestChoice = choice.slice(); }
+      }
+    } else { choice[t] = old; apply(t); }
+  }
+  // Tidy up: with families fixed, make neighbouring tiles match where it costs nothing.
+  choice.splice(0, T, ...bestChoice);
+  for (let t = 0; t < T; t++) apply(t);
+  for (let pass = 0; pass < 3; pass++)
+    for (let t = 0; t < T; t++) {
+      const old = choice[t], before = localScore(t);
+      let bestK = old, bestS = before;
+      for (const k of new Set(ortho[t].map((u) => choice[u]))) {
+        choice[t] = k; apply(t);
+        const s = localScore(t);
+        if (s > bestS) { bestS = s; bestK = k; }
+      }
+      choice[t] = bestK; apply(t);
+    }
+  const done = familiesComplete();
+  return { done, tiles: state.tiles.map((x) => x.slice()) };
 }
 
 function permutations(arr) {
