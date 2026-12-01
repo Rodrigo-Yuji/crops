@@ -931,14 +931,18 @@ function hexOutline(t) {
   // (2·g long) where rows hand over, including across the tile border (the slant is
   // split there, meeting the neighbour half way), so the line runs on unbroken.
   // A side on the edge of the farm stays straight.
+  // On the edge of the farm the frame sits a little outside the tile, so the end
+  // mounds (which reach past the 4×4 square) stay inside it.
+  const OUT = 0.3, OUT_END = 0.12;
+  const start = pv ? 0 : -OUT_END, end = nx ? 4 : 4 + OUT_END;
   const side = (s, open) => {
-    const edge = s ? 4 : 0;
-    if (!open) return [[edge, 0], [edge, 4]];
+    const edge = s ? 4 + OUT : -OUT;
+    if (!open) return [[edge, start], [edge, end]];
     const pts = [];
     if (pv) pts.push([(pv.ext[pv.rows.length - 1][s] + me.ext[0][s]) / 2, 0]);
     me.rows.forEach((r, i) => {
-      const top = i === 0 ? (pv ? g : 0) : r - 0.5 + g;
-      const bot = i === n ? (nx ? 4 - g : 4) : r + 0.5 - g;
+      const top = i === 0 ? (pv ? g : start) : r - 0.5 + g;
+      const bot = i === n ? (nx ? 4 - g : end) : r + 0.5 - g;
       pts.push([me.ext[i][s], top], [me.ext[i][s], bot]);
     });
     if (nx) pts.push([(me.ext[n][s] + nx.ext[0][s]) / 2, 4]);
@@ -949,7 +953,7 @@ function hexOutline(t) {
 }
 function hexShapeSvg(t) {
   const o = HEX_OVER, across = LAY.rowsAcross;
-  const vb = across ? `${-o} 0 ${4 + 2 * o} 4` : `0 ${-o} 4 ${4 + 2 * o}`;
+  const vb = `${-o} ${-o} ${4 + 2 * o} ${4 + 2 * o}`;
   const pts = hexOutline(t).map(([x, y]) => `${+x.toFixed(3)},${+y.toFixed(3)}`).join(" ");
   return `<svg class="tshape ${across ? "rows" : "cols"}" viewBox="${vb}" preserveAspectRatio="none" aria-hidden="true">` +
     `<polygon points="${pts}" vector-effect="non-scaling-stroke"/></svg>`;
@@ -1299,7 +1303,7 @@ async function exportPng() {
   // Tiles nearly touch, as in game (the mound grid runs on across tiles).
   // Hex tiles sit exactly 4 units apart with zigzag outlines that fit together (the
   // F/C/M strip goes inside the tile); square tiles keep a thin frame and strip.
-  const S = hex ? 42 : 46, IW = hex ? 184 : 146, P = hex ? 0 : 2, TW = IW + 2 * P, TH = hex ? IW : TW + 20, GAP = hex ? 0 : 1, M = 34, HEAD = 92, FOOT = 34;
+  const S = hex ? 42 : 46, IW = hex ? 184 : 146, P = hex ? 0 : 5, TW = IW + 2 * P, TH = hex ? IW : TW + 20, GAP = hex ? 0 : 1, M = 34, HEAD = 92, FOOT = 34;
   const W = Math.max(M * 2 + state.cols * TW + (state.cols - 1) * GAP, 620);
   const H = HEAD + state.rows * TH + (state.rows - 1) * GAP + FOOT + M;
   const scale = 2;

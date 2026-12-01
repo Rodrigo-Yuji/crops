@@ -562,3 +562,8 @@ body[data-cvd="achromatomaly"] .dot.nut, body[data-cvd="achromatomaly"] .flag.nu
 .tile.hex.deficit .tshape polygon { stroke: var(--bad); stroke-dasharray: 6 4; }
 .tile.hex .slots.hex { z-index: 1; }
 .tile.hex .tinfo { z-index: 2; left: calc(var(--hu) * .4); right: calc(var(--hu) * .4); border-radius: 4px 4px 0 0; }
+/* Outline box reaches 0.4 units past the tile on every side (farm-edge frame, zigzags). */
+.tile.hex .tshape.rows, .tile.hex .tshape.cols { left: calc(var(--hu) * -.4); top: calc(var(--hu) * -.4); width: calc(var(--hu) * 4.8); height: calc(var(--hu) * 4.8); }
+
+/* Square: a little room between the mounds and the tile frame. */
+.tile.square { padding: 4px; }
