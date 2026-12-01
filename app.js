@@ -1,6 +1,6 @@
 "use strict";
 
-// ---------- Estado ----------
+// ---------- State ----------
 const STORE_KEY = "dst-giant-planner-v1";
 const MAX_SIDE = 8;
 const SLOTS = RULES.slotsPerSide * RULES.slotsPerSide; // 9
@@ -9,9 +9,10 @@ const state = {
   season: "autumn",
   rows: 2,
   cols: 2,
-  tiles: [], // tiles[t][i] = id da planta ou null
+  tiles: [], // tiles[t][i] = crop id or null
   tool: "carrot",
-  onlySeason: true,
+  focus: null, // seed chosen in the companion finder
+  nutMode: "nearby", // "nearby" | "tile"
 };
 
 function emptyTile() { return Array(SLOTS).fill(null); }
@@ -26,8 +27,9 @@ function resizeTiles(rows, cols) {
   state.rows = rows; state.cols = cols; state.tiles = tiles;
 }
 
-// ---------- Geometria e vizinhança (regra de família) ----------
-let neighbors = []; // por índice global de cova (t*9+i): lista de índices dentro do raio
+// ---------- Geometry ----------
+let neighbors = [];  // per global mound index (t*9+i): mounds within the family radius
+let nearTiles = [];  // per global mound index: tiles within the nutrient radius
 
 function slotXY(t, i) {
   const s = RULES.tileUnits / RULES.slotsPerSide;
@@ -39,14 +41,26 @@ function buildNeighbors() {
   const n = state.tiles.length * SLOTS;
   const pos = [];
   for (let g = 0; g < n; g++) pos.push(slotXY(Math.floor(g / SLOTS), g % SLOTS));
-  // Conservador: covas exatamente a 1 tile (4 unidades) de distância não contam.
-  const r2 = (RULES.familyRadius - 0.01) ** 2;
+  // Inclusive: mounds exactly 1 tile (4 units) apart count.
+  const famR2 = (RULES.familyRadius + 0.01) ** 2;
+  const nutR2 = (RULES.nutrientRadius + 0.01) ** 2;
+  const U = RULES.tileUnits;
   neighbors = pos.map(([x, y], g) => {
     const list = [];
     for (let h = 0; h < n; h++) {
       if (h === g) continue;
       const dx = pos[h][0] - x, dy = pos[h][1] - y;
-      if (dx * dx + dy * dy <= r2) list.push(h);
+      if (dx * dx + dy * dy <= famR2) list.push(h);
+    }
+    return list;
+  });
+  nearTiles = pos.map(([x, y]) => {
+    const list = [];
+    for (let t = 0; t < state.tiles.length; t++) {
+      const x0 = (t % state.cols) * U, y0 = Math.floor(t / state.cols) * U;
+      const dx = Math.max(x0 - x, 0, x - (x0 + U));
+      const dy = Math.max(y0 - y, 0, y - (y0 + U));
+      if (dx * dx + dy * dy <= nutR2) list.push(t);
     }
     return list;
   });
@@ -54,13 +68,17 @@ function buildNeighbors() {
 
 const cropAt = (g) => state.tiles[Math.floor(g / SLOTS)][g % SLOTS];
 
-// ---------- Análise ----------
+// ---------- Analysis ----------
 function analyze() {
+  const total = [0, 0, 0];
   const tiles = state.tiles.map((tile) => {
     const sum = [0, 0, 0];
     let count = 0;
-    for (const id of tile) if (id) { count++; CROP_BY_ID[id].n.forEach((v, k) => (sum[k] += v)); }
-    return { sum, count, deficit: sum.some((v) => v < 0), crowded: count > RULES.overcrowdMax };
+    for (const id of tile) if (id) {
+      count++;
+      CROP_BY_ID[id].n.forEach((v, k) => { sum[k] += v; total[k] += v; });
+    }
+    return { sum, count, crowded: count > RULES.overcrowdMax, plantDeficit: false };
   });
 
   const plants = [];
@@ -69,20 +87,24 @@ function analyze() {
     const g = t * SLOTS + i;
     let fam = 1;
     for (const h of neighbors[g]) if (cropAt(h) === id) fam++;
+    const pool = [0, 0, 0];
+    const poolTiles = state.nutMode === "nearby" ? nearTiles[g] : [t];
+    for (const pt of poolTiles) tiles[pt].sum.forEach((v, k) => (pool[k] += v));
     const crop = CROP_BY_ID[id];
     const issues = [];
     if (!crop.seasons.includes(state.season)) issues.push("sea");
-    if (tiles[t].deficit) issues.push("nut");
+    // A plant only suffers when a nutrient it consumes is short in its range.
+    if (crop.n.some((v, k) => v < 0 && pool[k] < 0)) { issues.push("nut"); tiles[t].plantDeficit = true; }
     if (fam < RULES.familyMin) issues.push("fam");
     if (tiles[t].crowded) issues.push("crowd");
-    plants.push({ g, t, i, id, fam, issues });
+    plants.push({ g, t, i, id, fam, pool, poolTiles: poolTiles.length, issues });
   }));
-  return { tiles, plants };
+  return { tiles, plants, total };
 }
 
-// ---------- Otimizador de família ----------
-// Troca covas dentro de cada tile (mantém o saldo de nutrientes de cada tile)
-// para maximizar o número de plantas com família completa.
+// ---------- Family optimizer ----------
+// Swaps mounds inside each tile (so each tile's nutrient balance is unchanged)
+// to maximize the number of plants with a complete family.
 function plantScore(g) {
   const id = cropAt(g);
   if (!id) return 0;
@@ -124,7 +146,7 @@ function optimize(iterations = 40000) {
   state.tiles = best;
 }
 
-// ---------- Combinações autossustentáveis ----------
+// ---------- Self-feeding combinations ----------
 const CLASSES = (() => {
   const map = new Map();
   for (const c of CROPS) {
@@ -168,12 +190,16 @@ const ALL_COMBOS = (() => {
 
 function inSeason(id) { return CROP_BY_ID[id].seasons.includes(state.season); }
 
-function combosForSeason() {
+// Combinations that include the chosen seed, using only in-season companions.
+function companionsFor(focusId) {
+  const focusCls = CLASSES.findIndex((c) => c.members.includes(focusId));
   return ALL_COMBOS
-    .map((parts) => parts.map((p) => {
-      const members = CLASSES[p.cls].members.filter((id) => !state.onlySeason || inSeason(id));
-      return { ...p, members };
-    }))
+    .filter((parts) => parts.some((p) => p.cls === focusCls))
+    .map((parts) => parts.map((p) => ({
+      ...p,
+      focus: p.cls === focusCls,
+      members: p.cls === focusCls ? [focusId] : CLASSES[p.cls].members.filter(inSeason),
+    })))
     .filter((parts) => parts.every((p) => p.members.length))
     .map((parts) => {
       const P = parts.reduce((a, p) => a + p.k, 0);
@@ -185,7 +211,7 @@ function combosForSeason() {
 function generate(parts, m) {
   const list = [];
   parts.forEach((p) => { for (let q = 0; q < p.k * m; q++) list.push(p.id); });
-  // Começa com colunas por planta, espelhando tiles vizinhos para as colunas iguais se encontrarem.
+  // Start with one column per plant, mirroring neighbouring tiles so equal columns meet.
   state.tiles = state.tiles.map((_, t) => {
     const tile = emptyTile();
     const tc = t % state.cols;
@@ -199,18 +225,19 @@ function generate(parts, m) {
   optimize(60000);
 }
 
-// ---------- Persistência ----------
+// ---------- Persistence ----------
 const LETTERS = "abcdefghijklmnopqrstuvwxyz";
 function encode() {
   const cells = state.tiles.map((t) => t.map((id) => (id ? LETTERS[CROPS.findIndex((c) => c.id === id)] : ".")).join("")).join("");
-  return `${state.season}~${state.rows}~${state.cols}~${cells}`;
+  return `${state.season}~${state.rows}~${state.cols}~${cells}~${state.nutMode}`;
 }
 function decode(str) {
-  const [season, r, c, cells] = str.split("~");
+  const [season, r, c, cells, mode] = str.split("~");
   const rows = +r, cols = +c;
   if (!SEASONS.some((s) => s.id === season) || !(rows >= 1 && rows <= MAX_SIDE && cols >= 1 && cols <= MAX_SIDE)) return false;
   if (!cells || cells.length !== rows * cols * SLOTS) return false;
   state.season = season; state.rows = rows; state.cols = cols;
+  if (mode === "tile" || mode === "nearby") state.nutMode = mode;
   state.tiles = [];
   for (let t = 0; t < rows * cols; t++) {
     state.tiles.push([...cells.slice(t * SLOTS, (t + 1) * SLOTS)].map((ch) => (ch === "." ? null : CROPS[LETTERS.indexOf(ch)]?.id ?? null)));
@@ -227,20 +254,19 @@ function load() {
   resizeTiles(state.rows, state.cols);
 }
 
-// ---------- Renderização ----------
+// ---------- Rendering ----------
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const sign = (v) => (v > 0 ? `+${v}` : `${v}`);
-const nutSpan = (v, label) => `<span class="${v < 0 ? "neg" : v > 0 ? "pos" : "z"}">${label}${sign(v)}</span>`;
-function chip(id) {
-  const c = CROP_BY_ID[id];
-  return `<span class="chip" style="background:${c.color}">${c.abbr}</span>`;
-}
+const cls = (v) => (v < 0 ? "neg" : v > 0 ? "pos" : "z");
+const nutSpan = (v, label) => `<span class="${cls(v)}">${label}${sign(v)}</span>`;
+const seasonNames = (c) => c.seasons.map((s) => SEASONS.find((x) => x.id === s).name).join(", ");
+
 const ISSUE_TEXT = {
-  sea: "fora da estação",
-  nut: "o tile consome mais nutriente do que devolve",
-  fam: "família incompleta",
-  crowd: "tile superlotado",
+  sea: "out of season",
+  nut: "not enough nutrients in range",
+  fam: "family incomplete",
+  crowd: "tile overcrowded",
 };
 const FLAG_CLASS = { sea: "sea", nut: "nut", fam: "fam", crowd: "nut" };
 
@@ -257,17 +283,21 @@ function renderSeasons() {
 }
 
 function renderPalette() {
-  const box = $("palette");
-  box.innerHTML = "";
+  const body = $("palette");
+  body.innerHTML = "";
   const sorted = [...CROPS].sort((a, b) => inSeason(b.id) - inSeason(a.id));
   for (const c of sorted) {
     const off = !inSeason(c.id);
-    const b = el("button", `seed${state.tool === c.id ? " on" : ""}${off ? " off" : ""}`);
-    b.innerHTML = `${chip(c.id)}<span class="nm">${c.name} <small>${c.en}</small></span>
-      <span class="nv">${nutSpan(c.n[0], "F")} ${nutSpan(c.n[1], "C")} ${nutSpan(c.n[2], "E")}${off ? " · fora da estação" : ""}</span>`;
-    b.title = `Estações: ${c.seasons.map((s) => SEASONS.find((x) => x.id === s).name).join(", ")}`;
-    b.onclick = () => { state.tool = c.id; renderPalette(); };
-    box.append(b);
+    const tr = el("tr", `seed${state.tool === c.id ? " on" : ""}${off ? " off" : ""}`);
+    tr.tabIndex = 0;
+    tr.title = `Seasons: ${seasonNames(c)}`;
+    tr.innerHTML = `<td class="ic">${cropIcon(c.id, 28)}</td>
+      <td class="nm">${c.name}<small>${off ? "out of season" : seasonNames(c)}</small></td>
+      ${c.n.map((v) => `<td class="v ${cls(v)}">${sign(v)}</td>`).join("")}`;
+    const pick = () => { state.tool = c.id; renderPalette(); };
+    tr.onclick = pick;
+    tr.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
+    body.append(tr);
   }
   $("tool-erase").classList.toggle("on", state.tool === "erase");
 }
@@ -281,24 +311,25 @@ function paint(t, i, erase) {
 }
 
 function renderFarm() {
-  const { tiles, plants } = analyze();
+  const { tiles, plants, total } = analyze();
   const byG = new Map(plants.map((p) => [p.g, p]));
   const farm = $("farm");
   farm.style.gridTemplateColumns = `repeat(${state.cols}, auto)`;
   farm.innerHTML = "";
   state.tiles.forEach((tile, t) => {
     const info = tiles[t];
-    const box = el("div", `tile${info.count ? (info.deficit ? " deficit" : " balanced") : ""}`);
+    const box = el("div", `tile${info.count ? (info.plantDeficit ? " deficit" : " balanced") : ""}`);
     const slots = el("div", "slots");
     tile.forEach((id, i) => {
       const s = el("button", "slot");
-      s.setAttribute("aria-label", id ? CROP_BY_ID[id].name : "cova vazia");
+      s.setAttribute("aria-label", id ? CROP_BY_ID[id].name : "empty mound");
       if (id) {
         const p = byG.get(t * SLOTS + i);
         const flag = p.issues.length ? FLAG_CLASS[p.issues[0]] : "ok";
-        s.innerHTML = `${chip(id)}<i class="flag ${flag}"></i>`;
-        s.title = `${CROP_BY_ID[id].name} — família ${p.fam}/${RULES.familyMin}\n` +
-          (p.issues.length ? p.issues.map((x) => "• " + ISSUE_TEXT[x]).join("\n") : "✓ pronta para gigante (se regada e cuidada)");
+        s.innerHTML = `${cropIcon(id, 36)}<i class="flag ${flag}"></i>`;
+        s.title = `${CROP_BY_ID[id].name} — family ${p.fam}/${RULES.familyMin}\n` +
+          `Nutrients in range (${p.poolTiles} tile${p.poolTiles > 1 ? "s" : ""}): F${sign(p.pool[0])} C${sign(p.pool[1])} M${sign(p.pool[2])}\n` +
+          (p.issues.length ? p.issues.map((x) => "• " + ISSUE_TEXT[x]).join("\n") : "✓ ready to go giant (if watered and tended)");
       }
       s.onmousedown = (e) => { if (e.button === 0) { painting = true; paint(t, i, false); } };
       s.onmouseenter = () => { if (painting) paint(t, i, false); };
@@ -306,11 +337,18 @@ function renderFarm() {
       slots.append(s);
     });
     box.append(slots);
-    const ti = el("div", "tinfo", `${nutSpan(info.sum[0], "F")}${nutSpan(info.sum[1], "C")}${nutSpan(info.sum[2], "E")}<span>${info.count}/9</span>`);
-    ti.title = "Saldo de nutrientes do tile por estágio (soma de todas as plantas)";
+    const ti = el("div", "tinfo", `${nutSpan(info.sum[0], "F")}${nutSpan(info.sum[1], "C")}${nutSpan(info.sum[2], "M")}<span>${info.count}/9</span>`);
+    ti.title = "This tile's own nutrient balance per stage (sum of its plants)";
     box.append(ti);
     farm.append(box);
   });
+
+  $("farm-total").innerHTML = plants.length
+    ? `<span class="lbl">Whole farm, per stage:</span>` +
+      ["F", "C", "M"].map((l, k) => `<span class="nv" title="${NUTRIENTS[k].name}">${l} <b class="${cls(total[k])}">${sign(total[k])}</b></span>`).join("") +
+      `<span class="lbl">${total.every((v) => v >= 0) ? "self-sufficient" : "needs nutrients"}</span>`
+    : "";
+
   renderSummary(tiles, plants);
   save();
   history.replaceState(null, "", "#" + encodeURIComponent(encode()));
@@ -320,63 +358,100 @@ function renderSummary(tiles, plants) {
   const ready = plants.filter((p) => !p.issues.length).length;
   const cnt = (k) => plants.filter((p) => p.issues.includes(k)).length;
   $("summary-inline").innerHTML = plants.length
-    ? `<b>${ready}</b> de <b>${plants.length}</b> plantas prontas para gigante`
-    : "Canteiro vazio";
+    ? `<b>${ready}</b> of <b>${plants.length}</b> plants ready to go giant`
+    : "Empty farm";
 
   const counts = {};
   plants.forEach((p) => (counts[p.id] = (counts[p.id] || 0) + 1));
-  const deficitTiles = tiles.filter((t) => t.count && t.deficit).length;
+  const used = tiles.filter((t) => t.count);
   const issues = [];
-  if (cnt("sea")) issues.push(`${cnt("sea")} planta(s) fora da estação`);
-  if (deficitTiles) issues.push(`${deficitTiles} tile(s) com déficit de nutriente: ajuste a proporção dentro do tile`);
-  if (cnt("fam")) issues.push(`${cnt("fam")} planta(s) sem família (menos de ${RULES.familyMin} iguais a até 1 tile). Tente “Otimizar família”.`);
+  if (cnt("sea")) issues.push(`${cnt("sea")} plant(s) out of season`);
+  if (cnt("nut")) issues.push(`${cnt("nut")} plant(s) without enough nutrients in range: adjust the ratio${state.nutMode === "tile" ? " inside the tile" : " in the nearby tiles"}`);
+  if (cnt("fam")) issues.push(`${cnt("fam")} plant(s) without family (fewer than ${RULES.familyMin} alike within 1 tile). Try “Optimize family”.`);
 
   $("summary").innerHTML = `
     <div class="stats">
-      <div class="stat good"><div class="v">${ready}</div><div class="l">prontas para gigante</div></div>
-      <div class="stat"><div class="v">${plants.length}</div><div class="l">plantas no canteiro</div></div>
-      <div class="stat"><div class="v">${tiles.filter((t) => t.count && !t.deficit).length}/${tiles.filter((t) => t.count).length}</div><div class="l">tiles autossustentáveis</div></div>
-      <div class="stat"><div class="v">${state.rows}×${state.cols}</div><div class="l">tiles de solo</div></div>
+      <div class="stat good"><div class="v">${ready}</div><div class="l">ready to go giant</div></div>
+      <div class="stat"><div class="v">${plants.length}</div><div class="l">plants on the farm</div></div>
+      <div class="stat"><div class="v">${used.filter((t) => !t.plantDeficit).length}/${used.length}</div><div class="l">tiles without deficit</div></div>
+      <div class="stat"><div class="v">${state.rows}×${state.cols}</div><div class="l">soil tiles</div></div>
     </div>
-    <div class="counts">${Object.entries(counts).map(([id, n]) => `<span>${chip(id)}${CROP_BY_ID[id].name} ×${n}</span>`).join("")}</div>
+    <div class="counts">${Object.entries(counts).map(([id, n]) => `<span>${cropIcon(id, 22)}${CROP_BY_ID[id].name} ×${n}</span>`).join("")}</div>
     ${issues.length ? `<ul class="issues">${issues.map((x) => `<li>${x}</li>`).join("")}</ul>` : ""}`;
 }
 
-function renderCombos() {
-  const box = $("combos");
+const NUT_NAMES = ["Growth Formula", "Compost", "Manure"];
+
+function renderCompanions() {
+  const seeds = CROPS.filter((c) => inSeason(c.id));
+  if (!state.focus || !inSeason(state.focus)) state.focus = (inSeason(state.tool) ? state.tool : seeds[0].id);
+
+  const picker = $("focus-picker");
+  picker.innerHTML = "";
+  for (const c of seeds) {
+    const b = el("button", c.id === state.focus ? "on" : "", cropIcon(c.id, 30));
+    b.title = c.name;
+    b.setAttribute("aria-label", c.name);
+    b.onclick = () => { state.focus = c.id; renderCompanions(); };
+    picker.append(b);
+  }
+
+  const box = $("companions");
   box.innerHTML = "";
-  const combos = combosForSeason();
-  if (!combos.length) { box.append(el("div", "combos-empty", "Nenhuma combinação para esta estação.")); return; }
+  const focus = CROP_BY_ID[state.focus];
+  const uses = focus.n.map((v, k) => (v < 0 ? `${-v} ${NUT_NAMES[k]}` : null)).filter(Boolean).join(" and ");
+  const twins = CROPS.filter((c) => c.id !== focus.id && inSeason(c.id) && c.n.join() === focus.n.join());
+  box.append(el("div", "focus-head",
+    `${cropIcon(focus.id, 32)}<span><b>${focus.name}</b> uses ${uses} per stage.` +
+    (twins.length ? ` Same profile: ${twins.map((t) => t.name).join(", ")} (interchangeable).` : "") + `</span>`));
+
+  const combos = companionsFor(focus.id);
+  if (!combos.length) {
+    box.append(el("div", "combos-empty", `No in-season companions balance ${focus.name} in ${SEASONS.find((s) => s.id === state.season).name}.`));
+    return;
+  }
   for (const combo of combos) {
     const card = el("div", "combo");
     const ratio = el("div", "ratio");
     const selects = [];
-    combo.parts.forEach((p, q) => {
+    const focusPart = combo.parts.find((p) => p.focus);
+    ratio.append(el("span", "with", `${focusPart.k}× ${focus.name} with`));
+    combo.parts.filter((p) => !p.focus).forEach((p, q) => {
       if (q) ratio.append(el("span", "muted", "+"));
       const part = el("span", "part");
       part.append(el("span", "n", `${p.k}×`));
-      const sel = el("select");
-      p.members.forEach((id) => {
-        const o = el("option", null, CROP_BY_ID[id].name + (inSeason(id) ? "" : " (fora)"));
-        o.value = id;
-        sel.append(o);
-      });
-      selects.push(sel);
-      part.append(sel);
+      const ic = el("span", null, cropIcon(p.members[0], 24));
+      part.append(ic);
+      if (p.members.length > 1) {
+        const sel = el("select");
+        p.members.forEach((id) => { const o = el("option", null, CROP_BY_ID[id].name); o.value = id; sel.append(o); });
+        sel.onchange = () => (ic.innerHTML = cropIcon(sel.value, 24));
+        part.append(sel);
+        selects.push(() => sel.value);
+      } else {
+        part.append(el("span", null, CROP_BY_ID[p.members[0]].name));
+        selects.push(() => p.members[0]);
+      }
       ratio.append(part);
     });
     card.append(ratio);
+    const why = focus.n.map((v, k) => (v < 0 ? `${NUT_NAMES[k]} ${sign(-v * focusPart.k)}` : null)).filter(Boolean).join(", ");
+    card.append(el("div", "why", `Companions give back what ${focus.name} uses (${why}) and ${focus.name} returns what they use.`));
+    const pickIds = () => {
+      let q = 0;
+      return combo.parts.map((p) => ({ id: p.focus ? focus.id : selects[q++](), k: p.k }));
+    };
     const meta = el("div", "meta");
     const perTile = combo.parts.map((p) => p.k * combo.m).join(" + ");
-    meta.append(el("span", null, `Por tile: ${perTile} = ${combo.P * combo.m} plantas`));
-    const btn = el("button", "small", "Gerar");
+    meta.append(el("span", null, `Per tile: ${perTile} = ${combo.P * combo.m} plants`));
+    const btn = el("button", "small", "Generate");
     btn.onclick = () => {
-      generate(combo.parts.map((p, q) => ({ id: selects[q].value, k: p.k })), combo.m);
+      generate(pickIds(), combo.m);
       renderFarm();
       const { plants } = analyze();
       const ready = plants.filter((p) => !p.issues.length).length;
-      toast(`${ready} de ${plants.length} plantas prontas para gigante neste canteiro ${state.rows}×${state.cols}.` +
-        (ready < plants.length ? " Mude linhas/colunas e gere de novo para tentar mais." : ""));
+      toast(`${ready} of ${plants.length} plants ready to go giant on this ${state.rows}×${state.cols} farm.` +
+        (ready < plants.length ? " Change rows/columns and generate again to try for more." : ""));
     };
     meta.append(btn);
     card.append(meta);
@@ -395,11 +470,11 @@ function toast(msg) {
 function renderAll() {
   renderSeasons();
   renderPalette();
-  renderCombos();
+  renderCompanions();
   renderFarm();
 }
 
-// ---------- Eventos ----------
+// ---------- Events ----------
 function setSize() {
   const clamp = (v) => Math.max(1, Math.min(MAX_SIDE, Math.round(+v) || 1));
   const r = clamp($("rows").value), c = clamp($("cols").value);
@@ -420,17 +495,20 @@ $("btn-optimize").onclick = () => {
   optimize(60000);
   renderFarm();
   const after = analyze().plants.filter((p) => !p.issues.includes("fam")).length;
-  toast(`Família completa: ${before} → ${after} plantas.`);
+  toast(`Complete family: ${before} → ${after} plants.`);
 };
 $("btn-share").onclick = async () => {
-  try { await navigator.clipboard.writeText(location.href); toast("Link copiado."); }
-  catch { toast("Copie o endereço da barra do navegador."); }
+  try { await navigator.clipboard.writeText(location.href); toast("Link copied."); }
+  catch { toast("Copy the address from the browser bar."); }
 };
-$("only-season").onchange = (e) => { state.onlySeason = e.target.checked; renderCombos(); };
+document.querySelectorAll('input[name="nutmode"]').forEach((r) => {
+  r.onchange = () => { state.nutMode = r.value; renderFarm(); };
+});
 
-// ---------- Início ----------
+// ---------- Start ----------
 load();
 $("rows").value = state.rows;
 $("cols").value = state.cols;
+document.querySelector(`input[name="nutmode"][value="${state.nutMode}"]`).checked = true;
 buildNeighbors();
 renderAll();

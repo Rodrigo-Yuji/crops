@@ -1,28 +1,31 @@
-# Planejador de Colheita Gigante — Don't Starve Together
+# Giant Crop Planner — Don't Starve Together
 
-Ferramenta web (sem login) para planejar canteiros de fazenda do DST que produzem **colheitas gigantes só com a combinação de sementes**, sem fertilizante.
+A no-login web tool to plan Don't Starve Together farms that grow **giant crops from seed combinations alone**, without fertilizer.
 
-**Acesse:** https://rodrigo-yuji.github.io/crops/
+**Open it:** https://rodrigo-yuji.github.io/crops/
 
-## O que faz
+## Features
 
-- **Canteiro editável:** grade de tiles de solo (até 8×8), cada um com 3×3 covas. Escolha uma semente e clique ou arraste; botão direito apaga.
-- **Saldo de nutrientes por tile** (Fórmula, Composto, Esterco). O tile fica verde quando é autossustentável e vermelho quando consome mais do que devolve.
-- **Regra de família:** marca as plantas que não têm 4 iguais (contando ela) a até 1 tile de distância.
-- **Estação:** marca plantas fora da estação escolhida.
-- **Combinações autossustentáveis:** lista as proporções que zeram os nutrientes de um tile, filtradas pela estação, e gera o canteiro automaticamente. Um otimizador reorganiza as covas dentro de cada tile para completar as famílias.
-- **Salva sozinho** no navegador e gera um **link compartilhável** com o canteiro.
+- **Editable farm:** a grid of soil tiles (up to 8×8), each with 3×3 mounds. Pick a seed and click or drag; right-click erases.
+- **Seed table** with each crop's Growth Formula / Compost / Manure use per stage, side by side.
+- **Nutrients:** each tile shows its own balance, and the whole farm gets a running total. A plant is flagged when a nutrient it consumes is short in its range. You can choose between two models:
+  - *Nearby tiles* (default): a plant uses the balance of every tile within 1 tile of it.
+  - *Same tile only*: the per-tile model the wiki describes.
+- **Family rule:** flags plants that don't have 4 of the same crop (counting themselves) within 1 tile.
+- **Season:** flags out-of-season plants.
+- **Companion finder:** pick an in-season seed and see which other in-season seeds balance its nutrients. One click generates the farm, and an optimizer arranges mounds inside each tile to complete families.
+- **Saves automatically** in the browser and makes a **shareable link** for the layout.
 
-## Fontes
+## Sources
 
 - [Farming (DST) — Don't Starve Wiki](https://dontstarve.wiki.gg/wiki/Farming_(DST))
 - [The Starver's Guide to Self-Feeding Farms — Klei Forums](https://kleiforums.com/forums/topic/123986-the-starvers-guide-to-self-feeding-farms/)
 
-Projeto de fã, sem ligação com a Klei Entertainment.
+Fan project, not affiliated with Klei Entertainment. Icons are original drawings, not game art.
 
-## Rodar localmente
+## Run locally
 
-São arquivos estáticos (`index.html`, `style.css`, `data.js`, `app.js`). Sirva a pasta com qualquer servidor estático, por exemplo:
+Static files only. Serve the folder with any static server, for example:
 
 ```
 python -m http.server 8000
