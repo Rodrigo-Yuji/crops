@@ -47,29 +47,29 @@
         <h2 data-i18n="farm"></h2>
         <div id="summary-inline" class="summary-inline"></div>
       </div>
-      <div class="size-bar">
-        <div class="steppers">
-          <div class="stepper">
-            <span class="step-label" data-i18n="rows"></span>
-            <button class="step" data-dim="rows" data-delta="-1">−</button>
-            <output id="rows" class="step-val">2</output>
-            <button class="step" data-dim="rows" data-delta="1">+</button>
-          </div>
-          <div class="stepper">
-            <span class="step-label" data-i18n="cols"></span>
-            <button class="step" data-dim="cols" data-delta="-1">−</button>
-            <output id="cols" class="step-val">2</output>
-            <button class="step" data-dim="cols" data-delta="1">+</button>
-          </div>
-        </div>
-        <span id="size-tiles" class="size-tiles"></span>
-      </div>
       <div class="farm-body">
         <div class="history">
           <button id="btn-undo" data-i18n-title="undoTitle"><span class="hist-ico">↶</span><span data-i18n="undo"></span></button>
           <button id="btn-redo" data-i18n-title="redoTitle"><span class="hist-ico">↷</span><span data-i18n="redo"></span></button>
         </div>
         <div id="farm" class="farm"></div>
+        <div class="size-bar">
+          <div class="steppers">
+            <div class="stepper">
+              <span class="step-label" data-i18n="rows"></span>
+              <button class="step" data-dim="rows" data-delta="-1">−</button>
+              <output id="rows" class="step-val">2</output>
+              <button class="step" data-dim="rows" data-delta="1">+</button>
+            </div>
+            <div class="stepper">
+              <span class="step-label" data-i18n="cols"></span>
+              <button class="step" data-dim="cols" data-delta="-1">−</button>
+              <output id="cols" class="step-val">2</output>
+              <button class="step" data-dim="cols" data-delta="1">+</button>
+            </div>
+          </div>
+          <span id="size-tiles" class="size-tiles"></span>
+        </div>
       </div>
       <div id="farm-total" class="farm-total"></div>
       <div id="farm-stats" class="farm-stats"></div>

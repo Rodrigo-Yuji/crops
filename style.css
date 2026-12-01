@@ -152,6 +152,7 @@ button.small { padding: 2px 12px; font-size: 15px; }
 @media (max-width: 760px) {
   .farm-body { flex-direction: column; align-items: center; }
   .history { flex-direction: row; position: static; padding-top: 0; }
+  .size-bar { order: -1; position: static; padding-top: 0; flex-direction: row; align-items: center; }
   .history button { flex-direction: row; gap: 6px; }
 }
 .farm { display: grid; gap: 6px; justify-content: center; padding: 10px 0; user-select: none; }
@@ -192,7 +193,10 @@ button.small { padding: 2px 12px; font-size: 15px; }
 .dot.sea, .flag.sea { background: var(--st-sea); } .dot.sea::after, .flag.sea::after { content: "✱"; font-size: 10px; }
 
 /* Farm size steppers */
-.size-bar { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 4px 0 2px; }
+.size-bar {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 10px;
+  position: sticky; top: 10px;
+}
 .steppers { display: grid; gap: 3px; }
 .stepper { display: grid; grid-template-columns: auto 22px 22px 22px; align-items: center; gap: 4px; font-size: 15px; }
 .step-label { text-align: right; padding-right: 2px; }
