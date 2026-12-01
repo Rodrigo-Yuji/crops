@@ -531,3 +531,15 @@ body[data-cvd="achromatomaly"] .dot.nut, body[data-cvd="achromatomaly"] .flag.nu
 .tile.hex .tinfo { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; pointer-events: none; padding: 0 3px;
   background: linear-gradient(transparent, rgba(20,12,6,.75) 55%); border-radius: 0 0 4px 4px; }
 .tile.hex .ptag { pointer-events: auto; }
+
+/* Square tiles get the same compact look as hex: nearly edge to edge, with the
+   F/C/M strip over the tile's bottom edge, so the mound grid runs on across tiles. */
+.farm:has(.tile.square) { gap: 1px; }
+.tile.square { position: relative; padding: 0; gap: 0; border-width: 2px; border-radius: 6px; }
+.tile.square.balanced, .tile.square.deficit { outline-width: 2px; }
+.tile.square .tinfo {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; pointer-events: none; padding: 0 3px;
+  font-size: 11px; line-height: 12px;
+  background: linear-gradient(transparent, rgba(20,12,6,.75) 55%); border-radius: 0 0 4px 4px;
+}
+.tile.square .ptag { pointer-events: auto; font-size: 10px; line-height: 11px; padding: 0 4px; }

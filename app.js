@@ -1233,8 +1233,8 @@ async function exportPng() {
 
   // S: mound size; IW: inner tile width (the 4×4 units). Hex mounds are closer, so the tile is wider.
   const hex = LAY.kind === "hex";
-  // Hex tiles nearly touch (the mound grid runs on across tiles), so less padding.
-  const S = hex ? 42 : 46, IW = hex ? 184 : 146, P = hex ? 2 : 8, TW = IW + 2 * P, TH = TW + 20, GAP = hex ? 1 : 4, M = 26, HEAD = 84, FOOT = 34;
+  // Tiles nearly touch, as in game (the mound grid runs on across tiles).
+  const S = hex ? 42 : 46, IW = hex ? 184 : 146, P = 2, TW = IW + 2 * P, TH = TW + 20, GAP = 1, M = 26, HEAD = 84, FOOT = 34;
   const W = Math.max(M * 2 + state.cols * TW + (state.cols - 1) * GAP, 620);
   const H = HEAD + state.rows * TH + (state.rows - 1) * GAP + FOOT + M;
   const scale = 2;
