@@ -50,6 +50,10 @@
       <div class="farm-head">
         <h2 data-i18n="farm"></h2>
         <div id="summary-inline" class="summary-inline"></div>
+        <div class="farm-tools">
+          <button id="btn-guide" class="small" data-i18n="guideBtn" data-i18n-title="guideBtnTitle"></button>
+          <button id="btn-png" class="small" data-i18n="pngBtn" data-i18n-title="pngBtnTitle"></button>
+        </div>
       </div>
       <div class="farm-body">
         <div class="history">
@@ -77,12 +81,16 @@
       </div>
       <div id="farm-total" class="farm-total"></div>
       <div id="farm-stats" class="farm-stats"></div>
+      <div id="gen-advice" class="gen-advice" hidden></div>
       <div class="farm-note" data-i18n="farmNote"></div>
     </section>
 
     <aside class="panel side">
       <h2 data-i18n="summary"></h2>
       <div id="summary"></div>
+
+      <h2 data-i18n="nextSeason"></h2>
+      <div id="next-season"></div>
 
       <h2 data-i18n="companionFinder"></h2>
       <p class="hint" data-i18n="companionHint"></p>
@@ -96,9 +104,11 @@
   </main>
 
   <div id="toast" class="toast" hidden></div>
+  <dialog id="guide" class="guide panel"></dialog>
 
   <script src="data.js?v=__V__"></script>
   <script src="icons.js?v=__V__"></script>
+  <script src="fits.js?v=__V__"></script>
   <script src="i18n.js?v=__V__"></script>
   <script src="app.js?v=__V__"></script>
 </body>

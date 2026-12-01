@@ -16,7 +16,13 @@ A no-login web tool to plan Don't Starve Together farms that grow **giant crops 
 - **Everything lives in the link:** the farm, season, size, language and color-vision mode are in the URL, so a bookmark always reopens the same view.
 - **Family rule:** flags plants that don't have 4 of the same crop (counting themselves) within 1 tile.
 - **Season:** flags out-of-season plants.
-- **Companion finder:** pick an in-season seed and see which other in-season seeds balance its nutrients. One click generates the farm, and an optimizer arranges mounds inside each tile to complete families.
+- **Companion finder:** pick an in-season seed and see which other in-season seeds balance its nutrients. One click generates the farm with tidy, repeating tile patterns (seeds in columns) that complete families. Each mix also lists the farm sizes (up to 4×4) where every plant goes giant; click one to resize and generate.
+- **Size advice:** when a generated farm can't complete every family at its size, the planner says how many plants miss out and offers sizes that work.
+- **Planting guide:** tiles that share a layout get the same letter, marked when turned or mirrored. The guide walks tile by tile with the mounds numbered in planting order.
+- **Next season:** shows which seeds stay in season, which swap for a seed with the same nutrients, and switches the farm over in one click.
+- **Water:** each seed's water need, plus the farm's average and thirstiest tile.
+- **Save image:** downloads a PNG of the farm.
+- **Phone layout:** compact header, farm first, and the seeds in a bar at the bottom of the screen.
 - **Saves automatically** in the browser and makes a **shareable link** for the layout.
 
 ## Sources

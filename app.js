@@ -3,7 +3,7 @@
 // Right after a deploy the browser may still hold the previous index.html. If this
 // script finds an older page around it, reload once with a fresh URL to fetch the new one.
 (() => {
-  const needed = ["farm-stats", "cvd", "lang-switch", "btn-undo", "focus-picker", "size-tiles"];
+  const needed = ["farm-stats", "cvd", "lang-switch", "btn-undo", "focus-picker", "size-tiles", "next-season", "guide"];
   if (needed.every((id) => document.getElementById(id))) return;
   const KEY = "dst-planner-reloaded";
   if (sessionStorage.getItem(KEY)) return;
@@ -225,8 +225,8 @@ function companionsFor(focusId) {
     .sort((x, y) => x.parts.length - y.parts.length || y.P * y.m - x.P * x.m || x.P - y.P);
 }
 
-function generate(parts, m) {
-  const list = [];
+// quick: used when testing farm sizes; skips the untidy last-resort shuffle.
+function generate(parts, m, quick = false) {
   // Try tidy patterns first (one crop per row or column, the same in every tile, or
   // mirrored), so the layout is easy to copy in game. Only fall back to the shuffling
   // optimizer when no tidy pattern completes as many families.
@@ -261,15 +261,15 @@ function generate(parts, m) {
   }
   state.tiles = best.tiles.map((x) => x.slice());
   const total = countPlants();
-  if (best.done < total) {
-    // Every tile keeps the same seeds (so nutrients stay balanced), but each may use
-    // a rotated or mirrored version of a tidy pattern, so lone plants can gather where
-    // tiles meet (for example toward the middle of the farm).
-    const tidy = tidyVariants(parts, m, best.tiles);
+  // Every tile keeps the same seeds (so nutrients stay balanced), but each may use
+  // a rotated or mirrored version of a tidy pattern, so lone plants can gather where
+  // tiles meet (for example toward the middle of the farm).
+  for (let attempt = 0; attempt < (quick ? 2 : 3) && best.done < total; attempt++) {
+    const tidy = tidyVariants(parts, m, best.tiles, quick);
     if (tidy.done > best.done) best = tidy;
     state.tiles = best.tiles.map((x) => x.slice());
   }
-  if (best.done < total) {
+  if (best.done < total && !quick) {
     optimize(60000);
     if (familiesComplete() <= best.done) state.tiles = best.tiles.map((x) => x.slice());
   }
@@ -280,7 +280,7 @@ const SYMS = [
   (r, c) => [c, r], (r, c) => [c, 2 - r], (r, c) => [2 - c, r], (r, c) => [2 - c, 2 - r],
 ];
 
-function tidyVariants(parts, m, startTiles) {
+function tidyVariants(parts, m, startTiles, quick = false) {
   // All tidy layouts of one tile: seeds grouped in columns, any starting slot,
   // under every rotation/mirror.
   const index = new Map();
@@ -346,7 +346,7 @@ function tidyVariants(parts, m, startTiles) {
   };
 
   let bestDone = familiesComplete(), bestChoice = choice.slice();
-  const iters = Math.min(40000, 1500 * T);
+  const iters = quick ? Math.min(15000, 900 * T) : Math.min(40000, 1500 * T);
   for (let it = 0; it < iters && bestDone < countPlants(); it++) {
     const temp = 400 * (1 - it / iters) + 1;
     const t = Math.floor(Math.random() * T);
@@ -400,6 +400,90 @@ function familiesComplete() {
   }
   return n;
 }
+
+// ---------- Which farm sizes get every plant giant ----------
+// Run fn on a scratch farm of the given size, then put the real farm back.
+function withFarm(rows, cols, fn) {
+  const saved = { rows: state.rows, cols: state.cols, tiles: state.tiles, nb: neighbors, nt: nearTiles };
+  state.rows = rows; state.cols = cols;
+  state.tiles = Array.from({ length: rows * cols }, emptyTile);
+  buildNeighbors();
+  try { return fn(); } finally {
+    state.rows = saved.rows; state.cols = saved.cols; state.tiles = saved.tiles;
+    neighbors = saved.nb; nearTiles = saved.nt;
+  }
+}
+
+// Families only depend on how many of each seed a tile holds, not on which seeds.
+const mixSig = (parts, m) => parts.map((p) => p.k * m).sort((a, b) => b - a).join("-");
+const FIT_SIZES = [];
+for (let r = 1; r <= 4; r++) for (let c = r; c <= 4; c++) FIT_SIZES.push([r, c]);
+const FIT_KEY = "dst-giant-planner-fits-v1";
+const fitCache = (() => {
+  const base = typeof FITS === "object" ? { ...FITS } : {};
+  try { Object.assign(base, JSON.parse(localStorage.getItem(FIT_KEY) || "{}")); } catch {}
+  return base;
+})();
+
+function computeFits(sig) {
+  const counts = sig.split("-").map(Number);
+  const parts = counts.map((k, i) => ({ id: CROPS[i].id, k }));
+  const ok = [];
+  for (const [r, c] of FIT_SIZES)
+    withFarm(r, c, () => { generate(parts, 1, true); if (familiesComplete() === countPlants()) ok.push(`${r}x${c}`); });
+  return ok;
+}
+function fitsFor(sig) {
+  if (!fitCache[sig]) {
+    fitCache[sig] = computeFits(sig);
+    try {
+      const own = JSON.parse(localStorage.getItem(FIT_KEY) || "{}");
+      own[sig] = fitCache[sig];
+      localStorage.setItem(FIT_KEY, JSON.stringify(own));
+    } catch {}
+  }
+  return fitCache[sig].map((s) => s.split("x").map(Number));
+}
+// The five sizes nearest the current farm, smallest first, turned to match its orientation.
+function fitsNear(sig) {
+  const area = state.rows * state.cols, tall = state.rows > state.cols;
+  return fitsFor(sig)
+    .map(([r, c]) => (tall ? [c, r] : [r, c]))
+    .sort((a, b) => Math.abs(a[0] * a[1] - area) - Math.abs(b[0] * b[1] - area) || a[0] * a[1] - b[0] * b[1])
+    .slice(0, 5)
+    .sort((a, b) => a[0] * a[1] - b[0] * b[1] || a[0] - b[0]);
+}
+
+// ---------- Tile patterns (for copying in game) ----------
+// Tiles that are the same layout turned or mirrored share a letter.
+const SYM_ICONS = ["", "⇋", "⇅", "↻180°", "↻90° ⇋", "↻90°", "↺90°", "↻90° ⇅"];
+const transformTile = (tile, s) => {
+  const out = emptyTile();
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+    const [nr, nc] = SYMS[s](r, c);
+    out[nr * 3 + nc] = tile[r * 3 + c];
+  }
+  return out;
+};
+const tileKey = (tile) => tile.map((x) => x || ".").join(",");
+const patLetter = (p) => (p < 26 ? LETTERS[p].toUpperCase() : String(p + 1));
+
+function tilePatterns() {
+  const refs = []; // { key set, tile }
+  return state.tiles.map((tile) => {
+    if (!tile.some(Boolean)) return null;
+    for (let p = 0; p < refs.length; p++) {
+      for (let s = 0; s < SYMS.length; s++)
+        if (tileKey(transformTile(refs[p], s)) === tileKey(tile)) return { letter: patLetter(p), sym: s };
+    }
+    refs.push(tile.slice());
+    return { letter: patLetter(refs.length - 1), sym: 0 };
+  });
+}
+// Tags only help when tiles differ; if every tile is the same as drawn, they are noise.
+const showPatternTags = (patterns) => patterns.some((p) => p && (p.letter !== "A" || p.sym));
+// Planting order: column by column, top to bottom.
+const PLANT_ORDER = [0, 3, 6, 1, 4, 7, 2, 5, 8];
 
 
 // ---------- Persistence ----------
@@ -458,21 +542,26 @@ function remember(snap = snapshot()) {
   if (undoStack.length > HISTORY_MAX) undoStack.shift();
   redoStack.length = 0;
 }
+// Snapshots from "go to next season" also carry the season, so undo brings both back.
 function restore(snap) {
   const sizeChanged = snap.rows !== state.rows || snap.cols !== state.cols;
   state.rows = snap.rows; state.cols = snap.cols; state.tiles = snap.tiles.map((t) => t.slice());
   if (sizeChanged) buildNeighbors();
-  renderFarm();
+  if (snap.season && snap.season !== state.season) { state.season = snap.season; renderAll(); }
+  else renderFarm();
 }
+const counterpart = (snap) => (snap.season ? { ...snapshot(), season: state.season } : snapshot());
 function undo() {
   if (!undoStack.length) return;
-  redoStack.push(snapshot());
-  restore(undoStack.pop());
+  const snap = undoStack.pop();
+  redoStack.push(counterpart(snap));
+  restore(snap);
 }
 function redo() {
   if (!redoStack.length) return;
-  undoStack.push(snapshot());
-  restore(redoStack.pop());
+  const snap = redoStack.pop();
+  undoStack.push(counterpart(snap));
+  restore(snap);
 }
 function renderHistoryButtons() {
   $("btn-undo").disabled = !undoStack.length;
@@ -636,7 +725,7 @@ function renderPalette() {
     row.tabIndex = 0;
     row.title = tr.seasonsTip(seasonList(c));
     row.innerHTML = `<td class="ic">${cropIcon(c.id, 28)}</td>
-      <td class="nm">${cropName(c.id)}<small>${off ? tr.outOfSeason : seasonList(c)}</small></td>
+      <td class="nm">${cropName(c.id)}<small>${off ? tr.outOfSeason : seasonList(c)} <span class="wdrop" title="${tr.waterTip(tr.waterLevels[waterLevel(c.water)])}">${drops(waterLevel(c.water))}</span></small></td>
       ${c.n.map((v) => `<td class="v ${cls(v)}">${sign(v)}</td>`).join("")}`;
     const pick = () => { state.tool = c.id; renderPalette(); };
     row.onclick = pick;
@@ -665,9 +754,17 @@ function renderFarm() {
   const farm = $("farm");
   farm.style.gridTemplateColumns = `repeat(${state.cols}, auto)`;
   farm.innerHTML = "";
+  const patterns = tilePatterns();
+  const multi = showPatternTags(patterns);
   state.tiles.forEach((tile, t) => {
     const info = tiles[t];
     const box = el("div", `tile${info.count ? (info.plantDeficit ? " deficit" : " balanced") : ""}`);
+    const pat = patterns[t];
+    if (pat && multi) {
+      const tag = el("span", "ptag", `${pat.letter}${pat.sym ? ` <i>${SYM_ICONS[pat.sym]}</i>` : ""}`);
+      tag.title = tr.patternTitle(pat.letter, tr.symNames[pat.sym]);
+      box.append(tag);
+    }
     const slots = el("div", "slots");
     tile.forEach((id, i) => {
       const s = el("button", "slot");
@@ -713,6 +810,8 @@ function renderFarm() {
     : "";
 
   renderSummary(tiles, plants);
+  renderGenAdvice(plants);
+  renderNextSeason();
   renderHistoryButtons();
   renderSize();
   save();
@@ -741,7 +840,279 @@ function renderSummary(tiles, plants) {
       <div class="stat"><div class="v">${state.rows}×${state.cols}</div><div class="l">${tr.statSoil}</div></div>
     </div>
     <div class="counts">${Object.entries(counts).map(([id, n]) => `<span>${cropIcon(id, 22)}${cropName(id)} ×${n}</span>`).join("")}</div>
+    ${waterHtml()}
     ${issues.length ? `<ul class="issues">${issues.map((x) => `<li>${x}</li>`).join("")}</ul>` : ""}`;
+}
+
+// ---------- Water ----------
+// Each plant drains its tile's moisture; more thirst per tile means watering more often.
+const waterLevel = (drain) => (drain <= 0.0075 ? 0 : drain <= 0.02 ? 1 : 2); // per plant
+const tileWaterLevel = (drain) => (drain <= 0.1 ? 0 : drain <= 0.2 ? 1 : 2); // per tile
+const drops = (lvl) => "💧".repeat(lvl + 1);
+function waterHtml() {
+  const tr = T();
+  const drains = state.tiles
+    .filter((t) => t.some(Boolean))
+    .map((t) => t.reduce((a, id) => a + (id ? CROP_BY_ID[id].water : 0), 0));
+  if (!drains.length) return "";
+  const avg = tileWaterLevel(drains.reduce((a, b) => a + b, 0) / drains.length);
+  const max = tileWaterLevel(Math.max(...drains));
+  return `<div class="water"><span>${tr.waterLine(
+    `${drops(avg)} ${tr.waterLevels[avg]}`, `${drops(max)} ${tr.waterLevels[max]}`)}</span>` +
+    `<small>${tr.waterNotes[max]}</small></div>`;
+}
+
+// ---------- Advice after generating ----------
+let lastGen = null; // { parts, m, sig, cells } of the last Generate
+const farmCells = () => encode().split("~")[3];
+
+function generateAt(parts, m, rows, cols) {
+  remember();
+  if (rows !== state.rows || cols !== state.cols) { resizeTiles(rows, cols); buildNeighbors(); }
+  generate(parts, m);
+  lastGen = { parts, m, sig: mixSig(parts, m), cells: farmCells() };
+  renderFarm();
+  const { plants } = analyze();
+  const ready = plants.filter((p) => !p.issues.length).length;
+  toast(T().toastGenerate(ready, plants.length, state.rows, state.cols));
+}
+
+function sizeChips(sig, parts, m) {
+  return fitsNear(sig).slice(0, 5).map(([r, c]) => {
+    const b = el("button", `chip${r === state.rows && c === state.cols ? " on" : ""}`, `${r}×${c}`);
+    b.title = T().fitSizeTitle(r, c);
+    b.onclick = () => generateAt(parts, m, r, c);
+    return b;
+  });
+}
+
+function renderGenAdvice(plants) {
+  const box = $("gen-advice");
+  const tr = T();
+  const miss = plants.filter((p) => p.issues.includes("fam")).length;
+  if (!lastGen || lastGen.cells !== farmCells() || !miss) { box.hidden = true; box.innerHTML = ""; return; }
+  box.hidden = false;
+  box.innerHTML = `<p>${tr.adviceMiss(miss, state.rows, state.cols)}</p>`;
+  const chips = sizeChips(lastGen.sig, lastGen.parts, lastGen.m);
+  if (chips.length) {
+    const row = el("div", "chips", `<span>${tr.adviceTry}</span>`);
+    chips.forEach((c) => row.append(c));
+    box.append(row);
+  } else box.append(el("p", "muted", tr.adviceNone));
+}
+
+// ---------- Next season ----------
+const nextSeasonId = () => SEASONS[(SEASONS.findIndex((s) => s.id === state.season) + 1) % SEASONS.length].id;
+
+function seasonPlan(next) {
+  const present = [...new Set(state.tiles.flat().filter(Boolean))];
+  return present.map((id) => {
+    const crop = CROP_BY_ID[id];
+    if (crop.seasons.includes(next)) return { id, kind: "stay" };
+    const twin = CROPS.find((c) => c.id !== id && c.seasons.includes(next) && c.n.join() === crop.n.join());
+    return twin ? { id, kind: "swap", to: twin.id } : { id, kind: "none" };
+  });
+}
+
+function renderNextSeason() {
+  const tr = T();
+  const box = $("next-season");
+  const next = nextSeasonId();
+  const nName = `${SEASONS.find((s) => s.id === next).icon} ${seasonName(next)}`;
+  const plan = seasonPlan(next);
+  box.innerHTML = "";
+  if (!plan.length) { box.append(el("p", "hint", tr.nextEmpty)); return; }
+  box.append(el("p", "hint", tr.nextHint(nName)));
+  const list = el("ul", "next-list");
+  for (const p of plan) {
+    const what = p.kind === "stay" ? `<span class="ok-txt">✓ ${tr.nextStays}</span>`
+      : p.kind === "swap" ? `<span>→ ${cropIcon(p.to, 22)} ${cropName(p.to)}</span>`
+      : `<span class="bad-txt">✕ ${tr.nextNone}</span>`;
+    list.append(el("li", null, `${cropIcon(p.id, 22)}<span class="nm">${cropName(p.id)}</span>${what}`));
+  }
+  box.append(list);
+  const blocked = plan.some((p) => p.kind === "none");
+  if (blocked) box.append(el("p", "muted", tr.nextBlocked(seasonName(next))));
+  else if (plan.every((p) => p.kind === "stay")) box.append(el("p", "muted", tr.nextAllStay(seasonName(next))));
+  const btn = el("button", "small", tr.nextApply(seasonName(next)));
+  btn.disabled = blocked;
+  btn.onclick = () => {
+    remember({ ...snapshot(), season: state.season });
+    const swap = Object.fromEntries(plan.filter((p) => p.kind === "swap").map((p) => [p.id, p.to]));
+    state.tiles = state.tiles.map((t) => t.map((id) => (id && swap[id]) || id));
+    state.season = next;
+    renderAll();
+    toast(tr.toastNext(seasonName(next)));
+  };
+  box.append(btn);
+}
+
+// ---------- Planting guide ----------
+let guideAt = 0;
+function openGuide() {
+  const filled = state.tiles.map((t, i) => (t.some(Boolean) ? i : -1)).filter((i) => i >= 0);
+  if (!filled.length) { toast(T().guideEmpty); return; }
+  if (!filled.includes(guideAt)) guideAt = filled[0];
+  renderGuide();
+  $("guide").showModal();
+}
+function renderGuide() {
+  const tr = T();
+  const dlg = $("guide");
+  const filled = state.tiles.map((t, i) => (t.some(Boolean) ? i : -1)).filter((i) => i >= 0);
+  const patterns = tilePatterns();
+  const pos = filled.indexOf(guideAt);
+  const tile = state.tiles[guideAt], pat = patterns[guideAt];
+  const tr0 = Math.floor(guideAt / state.cols) + 1, tc0 = (guideAt % state.cols) + 1;
+
+  dlg.innerHTML = "";
+  const head = el("div", "guide-head", `<h2>${tr.guideTitle}</h2>`);
+  const close = el("button", "ghost close", "✕");
+  close.title = tr.close; close.setAttribute("aria-label", tr.close);
+  close.onclick = () => dlg.close();
+  head.append(close);
+  dlg.append(head);
+
+  const body = el("div", "guide-body");
+  // Farm map
+  const mapBox = el("div", "guide-map-box", `<div class="muted">${tr.guideMap}</div>`);
+  const map = el("div", "guide-map");
+  map.style.gridTemplateColumns = `repeat(${state.cols}, 1fr)`;
+  patterns.forEach((p, i) => {
+    const b = el("button", `gm${i === guideAt ? " on" : ""}${p ? "" : " empty"}`, p ? `${p.letter}<small>${SYM_ICONS[p.sym]}</small>` : "");
+    b.disabled = !p;
+    b.onclick = () => { guideAt = i; renderGuide(); };
+    map.append(b);
+  });
+  mapBox.append(map);
+  body.append(mapBox);
+
+  // Current tile with numbered mounds
+  const cur = el("div", "guide-cur");
+  cur.append(el("div", "guide-where", `<b>${tr.guideTile(pos + 1, filled.length, tr0, tc0)}</b><br>` +
+    tr.guidePattern(pat.letter, pat.sym ? tr.symNames[pat.sym] : "")));
+  const grid = el("div", "guide-tile");
+  let n = 0;
+  const order = new Map();
+  PLANT_ORDER.forEach((i) => { if (tile[i]) order.set(i, ++n); });
+  tile.forEach((id, i) => {
+    grid.append(el("div", "gslot", id ? `${cropIcon(id, 40)}<b>${order.get(i)}</b>` : ""));
+  });
+  cur.append(grid);
+  const counts = {};
+  tile.forEach((id) => id && (counts[id] = (counts[id] || 0) + 1));
+  cur.append(el("div", "counts", Object.entries(counts).map(([id, k]) => `<span>${cropIcon(id, 20)}${cropName(id)} ×${k}</span>`).join("")));
+  cur.append(el("p", "muted", tr.guideOrder));
+  body.append(cur);
+  dlg.append(body);
+
+  const nav = el("div", "guide-nav");
+  const prev = el("button", "small", tr.guidePrev), nextB = el("button", "small", tr.guideNext);
+  prev.disabled = pos <= 0; nextB.disabled = pos >= filled.length - 1;
+  prev.onclick = () => { guideAt = filled[pos - 1]; renderGuide(); };
+  nextB.onclick = () => { guideAt = filled[pos + 1]; renderGuide(); };
+  nav.append(prev, nextB);
+  dlg.append(nav);
+}
+
+// ---------- Save as image ----------
+const iconImgCache = {};
+function iconImage(id) {
+  if (!iconImgCache[id]) {
+    iconImgCache[id] = new Promise((res) => {
+      const img = new Image();
+      img.onload = () => res(img);
+      img.onerror = () => res(null);
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="96" height="96">${ICONS[id]}</svg>`);
+    });
+  }
+  return iconImgCache[id];
+}
+
+async function exportPng() {
+  const tr = T();
+  const { tiles: info, plants } = analyze();
+  const byG = new Map(plants.map((p) => [p.g, p]));
+  const patterns = tilePatterns();
+  const multi = showPatternTags(patterns);
+  const css = getComputedStyle(document.body);
+  const v = (name) => css.getPropertyValue(name).trim();
+  const FLAG = { ok: [v("--st-ok"), "✓"], fam: [v("--st-fam"), "!"], nut: [v("--st-nut"), "−"], sea: [v("--st-sea"), "✱"] };
+
+  const S = 46, G = 4, P = 8, TW = 3 * S + 2 * G + 2 * P, TH = TW + 20, GAP = 18, M = 26, HEAD = 88, FOOT = 34;
+  const W = Math.max(M * 2 + state.cols * TW + (state.cols - 1) * GAP, 420);
+  const H = HEAD + state.rows * TH + (state.rows - 1) * GAP + FOOT + M;
+  const scale = 2;
+  const cv = document.createElement("canvas");
+  cv.width = W * scale; cv.height = H * scale;
+  const ctx = cv.getContext("2d");
+  ctx.scale(scale, scale);
+  await document.fonts?.ready;
+  const icons = {};
+  for (const id of new Set(state.tiles.flat().filter(Boolean))) icons[id] = await iconImage(id);
+
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#e6d3a8"); bg.addColorStop(1, "#d8c08e");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "#2b1d12"; ctx.lineWidth = 4; ctx.strokeRect(2, 2, W - 4, H - 4);
+
+  const ready = plants.filter((p) => !p.issues.length).length;
+  ctx.fillStyle = "#2b1d12"; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+  ctx.font = '30px "Caveat Brush", cursive';
+  ctx.fillText(tr.title, M, 40);
+  ctx.font = '17px "Patrick Hand", cursive';
+  ctx.fillStyle = "#5c4530";
+  ctx.fillText(tr.pngSub(seasonName(state.season), state.rows, state.cols, ready, plants.length), M, 64);
+
+  const x0 = (W - (state.cols * TW + (state.cols - 1) * GAP)) / 2;
+  state.tiles.forEach((tile, t) => {
+    const r = Math.floor(t / state.cols), c = t % state.cols;
+    const x = x0 + c * (TW + GAP), y = HEAD + r * (TH + GAP);
+    ctx.fillStyle = "#3b2817";
+    ctx.beginPath(); ctx.roundRect(x, y, TW, TH, 10); ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = info[t].count ? (info[t].plantDeficit ? v("--bad") : v("--ok")) : "#000";
+    ctx.stroke();
+    tile.forEach((id, i) => {
+      const cx = x + P + (i % 3) * (S + G) + S / 2, cy = y + P + Math.floor(i / 3) * (S + G) + S / 2;
+      ctx.fillStyle = "#5a3e24"; ctx.beginPath(); ctx.arc(cx, cy + 1, S / 2 - 1, 0, 7); ctx.fill();
+      ctx.fillStyle = "#1c120a"; ctx.beginPath(); ctx.arc(cx, cy + 2, S / 2 - 7, 0, 7); ctx.fill();
+      if (!id) return;
+      if (icons[id]) ctx.drawImage(icons[id], cx - 18, cy - 18, 36, 36);
+      const p = byG.get(t * SLOTS + i);
+      const [col, sym] = FLAG[p.issues.length ? FLAG_CLASS[p.issues[0]] : "ok"];
+      ctx.fillStyle = col; ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cx + S / 2 - 6, cy - S / 2 + 6, 8, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#1d1208"; ctx.font = "bold 11px system-ui, sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(sym, cx + S / 2 - 6, cy - S / 2 + 10);
+    });
+    ctx.textAlign = "left"; ctx.font = '15px "Patrick Hand", cursive'; ctx.fillStyle = "#c9ad76";
+    const L = tr.nutLetters;
+    ctx.fillText(L.map((l, k) => l + sign(info[t].sum[k])).join("  ") + `   ${info[t].count}/9`, x + P, y + TH - 7);
+    const pat = patterns[t];
+    if (pat && multi) {
+      const label = pat.letter + (pat.sym ? " " + SYM_ICONS[pat.sym] : "");
+      ctx.font = 'bold 14px "Patrick Hand", cursive';
+      const w = ctx.measureText(label).width + 14;
+      ctx.fillStyle = "#f0c35a"; ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(x + TW / 2 - w / 2, y - 9, w, 18, 9); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#2b1d12"; ctx.textAlign = "center";
+      ctx.fillText(label, x + TW / 2, y + 4);
+    }
+  });
+
+  ctx.textAlign = "left"; ctx.fillStyle = "#5c4530"; ctx.font = '14px "Patrick Hand", cursive';
+  ctx.fillText(location.host + location.pathname, M, H - M + 4);
+
+  cv.toBlob((blob) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `dst-farm-${state.season}-${state.rows}x${state.cols}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(tr.pngDone);
+  }, "image/png");
 }
 
 function renderCompanions() {
@@ -809,16 +1180,22 @@ function renderCompanions() {
     const perTile = combo.parts.map((p) => p.k * combo.m).join(" + ");
     meta.append(el("span", null, tr.perTile(perTile, combo.P * combo.m)));
     const btn = el("button", "small", tr.generate);
-    btn.onclick = () => {
-      remember();
-      generate(pickIds(), combo.m);
-      renderFarm();
-      const { plants } = analyze();
-      const ready = plants.filter((p) => !p.issues.length).length;
-      toast(tr.toastGenerate(ready, plants.length, state.rows, state.cols) + (ready < plants.length ? tr.toastMore : ""));
-    };
+    btn.onclick = () => generateAt(pickIds(), combo.m, state.rows, state.cols);
     meta.append(btn);
     card.append(meta);
+    // Farm sizes (up to 4×4) where this mix gets every plant giant; click to use one.
+    const sig = mixSig(combo.parts, combo.m);
+    const fit = el("div", "fit");
+    const chips = sizeChips(sig, null, combo.m);
+    if (chips.length) {
+      fit.append(el("span", "fit-lbl", tr.fitLine));
+      chips.forEach((ch) => {
+        const [r, c] = ch.textContent.split("×").map(Number);
+        ch.onclick = () => generateAt(pickIds(), combo.m, r, c);
+        fit.append(ch);
+      });
+    } else fit.append(el("span", "muted", tr.fitNone));
+    card.append(fit);
     box.append(card);
   }
 }
@@ -887,6 +1264,14 @@ window.addEventListener("hashchange", () => {
   buildNeighbors();
   renderAll();
 });
+$("btn-guide").onclick = openGuide;
+$("btn-png").onclick = () => exportPng().catch(() => toast(T().pngFail));
+$("guide").addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  const b = $("guide").querySelectorAll(".guide-nav button")[e.key === "ArrowLeft" ? 0 : 1];
+  if (b && !b.disabled) { e.preventDefault(); b.click(); }
+});
+$("guide").addEventListener("click", (e) => { if (e.target === $("guide")) $("guide").close(); });
 $("btn-undo").onclick = undo;
 $("btn-redo").onclick = redo;
 document.querySelectorAll(".step").forEach((b) => {
