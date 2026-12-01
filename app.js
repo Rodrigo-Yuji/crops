@@ -13,7 +13,9 @@ const state = {
   tool: "carrot",
   focus: null, // seed chosen in the companion finder
   lang: "en",
+  cvd: "normal", // color-vision theme
 };
+const CVD_TYPES = ["normal", "protanopia", "protanomaly", "deuteranopia", "deuteranomaly", "tritanopia", "tritanomaly", "achromatopsia", "achromatomaly"];
 
 function emptyTile() { return Array(SLOTS).fill(null); }
 function resizeTiles(rows, cols) {
@@ -229,12 +231,19 @@ function generate(parts, m) {
 // ---------- Persistence ----------
 const LETTERS = "abcdefghijklmnopqrstuvwxyz";
 const LANG_KEY = "dst-giant-planner-lang";
+const CVD_KEY = "dst-giant-planner-cvd";
 function encode() {
   const cells = state.tiles.map((t) => t.map((id) => (id ? LETTERS[CROPS.findIndex((c) => c.id === id)] : ".")).join("")).join("");
-  return `${state.season}~${state.rows}~${state.cols}~${cells}`;
+  // Settings travel in the link too, so a bookmark reopens exactly this view.
+  return `${state.season}~${state.rows}~${state.cols}~${cells}~${state.lang}~${state.cvd}`;
+}
+function updateUrl() {
+  history.replaceState(null, "", "#" + encodeURIComponent(encode()));
 }
 function decode(str) {
-  const [season, r, c, cells] = str.split("~");
+  const [season, r, c, cells, lang, cvd] = str.split("~");
+  if (lang === "en" || lang === "pt") state.lang = lang;
+  if (CVD_TYPES.includes(cvd)) state.cvd = cvd;
   const rows = +r, cols = +c;
   if (!SEASONS.some((s) => s.id === season) || !(rows >= 1 && rows <= MAX_SIDE && cols >= 1 && cols <= MAX_SIDE)) return false;
   if (!cells || cells.length !== rows * cols * SLOTS) return false;
@@ -252,6 +261,8 @@ function load() {
   try {
     const l = localStorage.getItem(LANG_KEY);
     state.lang = l === "pt" || l === "en" ? l : (navigator.language || "").toLowerCase().startsWith("pt") ? "pt" : "en";
+    const v = localStorage.getItem(CVD_KEY);
+    if (CVD_TYPES.includes(v)) state.cvd = v;
   } catch {}
   const hash = decodeURIComponent(location.hash.slice(1));
   if (hash && decode(hash)) return;
@@ -329,6 +340,13 @@ function renderLang() {
     };
     box.append(b);
   }
+}
+
+function renderCvd() {
+  const sel = $("cvd");
+  sel.innerHTML = CVD_TYPES.map((id) => `<option value="${id}">${T().cvd[id]}</option>`).join("");
+  sel.value = state.cvd;
+  document.body.dataset.cvd = state.cvd;
 }
 
 // ---------- Rendering ----------
@@ -424,6 +442,15 @@ function renderFarm() {
     farm.append(box);
   });
 
+  const count = (k) => plants.filter((p) => p.issues.includes(k)).length;
+  const stat = (n, icon, label) => `<span class="fs${n ? "" : " zero"}">${icon}<b>${n}</b> ${label}</span>`;
+  $("farm-stats").innerHTML =
+    stat(plants.length, `<span class="seedico">🌱</span>`, tr.planted) +
+    stat(plants.filter((p) => !p.issues.length).length, `<i class="dot ok"></i>`, tr.keyOk) +
+    stat(count("fam"), `<i class="dot fam"></i>`, tr.keyFam) +
+    stat(count("nut") , `<i class="dot nut"></i>`, tr.keyNut) +
+    stat(count("sea"), `<i class="dot sea"></i>`, tr.keySea);
+
   $("farm-total").innerHTML = plants.length
     ? `<span class="lbl">${tr.wholeFarm}</span>` +
       L.map((l, k) => `<span class="nv" title="${tr.nutNames[k]}">${l} <b class="${cls(total[k])}">${sign(total[k])}</b></span>`).join("") +
@@ -433,7 +460,7 @@ function renderFarm() {
   renderSummary(tiles, plants);
   renderHistoryButtons();
   save();
-  history.replaceState(null, "", "#" + encodeURIComponent(encode()));
+  updateUrl();
 }
 
 function renderSummary(tiles, plants) {
@@ -551,6 +578,7 @@ function toast(msg) {
 function renderAll() {
   applyStaticText();
   renderLang();
+  renderCvd();
   renderSeasons();
   renderPalette();
   renderCompanions();
@@ -575,6 +603,21 @@ window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
   else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redo(); }
+});
+$("cvd").onchange = (e) => {
+  state.cvd = e.target.value;
+  document.body.dataset.cvd = state.cvd;
+  try { localStorage.setItem(CVD_KEY, state.cvd); } catch {}
+  save();
+  updateUrl();
+};
+// A link opened over this page (or edited by hand) takes effect right away.
+window.addEventListener("hashchange", () => {
+  const hash = decodeURIComponent(location.hash.slice(1));
+  if (hash === encode() || !decode(hash)) return;
+  $("rows").value = state.rows; $("cols").value = state.cols;
+  buildNeighbors();
+  renderAll();
 });
 $("btn-undo").onclick = undo;
 $("btn-redo").onclick = redo;

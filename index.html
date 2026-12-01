@@ -17,6 +17,7 @@
     </div>
     <div class="controls">
       <div class="lang-switch" id="lang-switch" role="radiogroup"></div>
+      <label class="cvd-select"><span data-i18n="cvdLabel"></span> <select id="cvd"></select></label>
       <div class="seasons" id="seasons" role="radiogroup"></div>
       <label><span data-i18n="rows"></span> <input type="number" id="rows" min="1" max="8" value="2"></label>
       <label><span data-i18n="cols"></span> <input type="number" id="cols" min="1" max="8" value="2"></label>
@@ -46,6 +47,7 @@
         <h2 data-i18n="farm"></h2>
         <div id="summary-inline" class="summary-inline"></div>
       </div>
+      <div id="farm-stats" class="farm-stats"></div>
       <div id="farm-total" class="farm-total"></div>
       <div class="farm-body">
         <div class="history">
@@ -54,12 +56,7 @@
         </div>
         <div id="farm" class="farm"></div>
       </div>
-      <div class="key">
-        <span><i class="dot ok"></i> <span data-i18n="keyOk"></span></span>
-        <span><i class="dot fam"></i> <span data-i18n="keyFam"></span></span>
-        <span><i class="dot nut"></i> <span data-i18n="keyNut"></span></span>
-        <span><i class="dot sea"></i> <span data-i18n="keySea"></span></span>
-      </div>
+      <div class="farm-note" data-i18n="farmNote"></div>
     </section>
 
     <aside class="panel side">

@@ -10,10 +10,16 @@
   --wood: #6b4422;
   --wood-2: #4a2c14;
   --gold: #f0c35a;
-  --ok: #3f8f3a;
-  --bad: #b3261e;
-  --warn: #c98a12;
-  --sea: #2f6fb3;
+  /* Status and number colors; replaced by the color-vision themes below. */
+  --ok: #3f8f3a;        /* positive numbers, balanced tile */
+  --bad: #b3261e;       /* negative numbers, deficit tile */
+  --pos-lt: #9be08f;    /* numbers on dark soil */
+  --neg-lt: #ff8a7a;
+  --st-ok: #5bbf6a;     /* plant status dots */
+  --st-fam: #e6b23c;
+  --st-nut: #e05a4a;
+  --st-sea: #6f9de0;
+  --st-ink: #1d1208;    /* symbol color inside the dots */
   --soil: #3b2817;
   --soil-2: #2a1b0f;
   --wobble: 255px 12px 225px 14px / 14px 225px 12px 255px;
@@ -149,7 +155,7 @@ button.small { padding: 2px 12px; font-size: 15px; }
   display: flex; flex-direction: column; gap: 4px; box-shadow: 2px 3px 0 rgba(0,0,0,.5);
 }
 .tile.balanced { outline: 3px solid var(--ok); outline-offset: -1px; }
-.tile.deficit { outline: 3px solid var(--bad); outline-offset: -1px; }
+.tile.deficit { outline: 3px dashed var(--bad); outline-offset: -1px; }
 .tile .slots { display: grid; grid-template-columns: repeat(3, 46px); grid-auto-rows: 46px; gap: 4px; }
 .slot {
   position: relative; border-radius: 50% 48% 52% 50%; padding: 0; border: 0; box-shadow: none;
@@ -159,19 +165,56 @@ button.small { padding: 2px 12px; font-size: 15px; }
 .slot:hover { background: radial-gradient(circle at 50% 60%, #2a1c10 0 45%, #7a5a34 70%, transparent 72%); }
 .slot:active { transform: none; }
 .slot .ico { width: 36px; height: 36px; }
-.slot .flag {
-  position: absolute; right: 0; top: 0; width: 13px; height: 13px; border-radius: 50%;
-  border: 2px solid #000;
-}
+.slot .flag { position: absolute; right: -2px; top: -2px; }
 .tile .tinfo {
   display: flex; justify-content: space-between; font-size: 15px; font-variant-numeric: tabular-nums;
   color: var(--paper-3); padding: 0 2px; text-shadow: 1px 1px 0 #000;
 }
-.tile .tinfo .neg { color: #ff8a7a; } .tile .tinfo .pos { color: #9be08f; } .tile .tinfo .z { color: var(--paper-3); }
+.tile .tinfo .neg { color: var(--neg-lt); } .tile .tinfo .pos { color: var(--pos-lt); } .tile .tinfo .z { color: var(--paper-3); }
 
-.dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; margin-right: 4px; border: 1.5px solid #000; }
-.ok { background: #5bbf6a; } .fam { background: #e6b23c; } .nut { background: #e05a4a; } .sea { background: #6f9de0; }
-.key { display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: center; color: var(--ink-soft); font-size: 15px; margin-top: 6px; }
+/* Status dots carry a symbol too, so they never depend on color alone. */
+.dot, .flag {
+  display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%;
+  border: 2px solid #000; font: 700 11px/1 "Segoe UI", system-ui, sans-serif; color: var(--st-ink);
+  vertical-align: -3px; box-sizing: border-box;
+}
+.dot.ok, .flag.ok { background: var(--st-ok); } .dot.ok::after, .flag.ok::after { content: "✓"; }
+.dot.fam, .flag.fam { background: var(--st-fam); } .dot.fam::after, .flag.fam::after { content: "!"; }
+.dot.nut, .flag.nut { background: var(--st-nut); } .dot.nut::after, .flag.nut::after { content: "−"; font-size: 14px; }
+.dot.sea, .flag.sea { background: var(--st-sea); } .dot.sea::after, .flag.sea::after { content: "✱"; font-size: 10px; }
+
+/* Farm totals bar */
+.farm-stats { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 4px 0 8px; }
+.farm-stats .fs {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px 3px 6px; font-size: 15px;
+  background: rgba(43,29,18,.08); border: 2px solid rgba(43,29,18,.4); border-radius: var(--wobble);
+}
+.farm-stats .fs b { font-family: "Caveat Brush", cursive; font-weight: 400; font-size: 22px; line-height: 1; }
+.farm-stats .fs.zero { opacity: .55; }
+.farm-stats .fs .seedico { display: inline-flex; width: 17px; justify-content: center; font-size: 15px; }
+.farm-note { text-align: center; color: var(--ink-soft); font-size: 13px; margin-top: 2px; }
+
+/* Color-vision selector */
+.cvd-select { display: flex; align-items: center; gap: 6px; color: var(--paper); }
+.cvd-select select { max-width: 220px; }
+
+/* Color-vision themes: palettes chosen to stay distinct for each type. */
+body[data-cvd="protanopia"], body[data-cvd="protanomaly"],
+body[data-cvd="deuteranopia"], body[data-cvd="deuteranomaly"] {
+  --ok: #0a5fa0; --bad: #a64b00; --pos-lt: #7cc4ff; --neg-lt: #ffb35c;
+  --st-ok: #3d9be0; --st-fam: #f0e442; --st-nut: #e07000; --st-sea: #f2f2f2;
+}
+body[data-cvd="tritanopia"], body[data-cvd="tritanomaly"] {
+  --ok: #0b7a6b; --bad: #c0172a; --pos-lt: #5fe0cf; --neg-lt: #ff8a96;
+  --st-ok: #20b8a5; --st-fam: #ff9ccf; --st-nut: #e0293b; --st-sea: #f2f2f2;
+}
+body[data-cvd="achromatopsia"], body[data-cvd="achromatomaly"] {
+  --ok: #1d1208; --bad: #1d1208; --pos-lt: #ffffff; --neg-lt: #ffffff;
+  --st-ok: #ffffff; --st-fam: #b8b8b8; --st-nut: #555555; --st-sea: #8a8a8a; --st-ink: #000;
+}
+body[data-cvd="achromatopsia"] .neg, body[data-cvd="achromatomaly"] .neg { text-decoration: underline; }
+body[data-cvd="achromatopsia"] .dot.nut, body[data-cvd="achromatopsia"] .flag.nut,
+body[data-cvd="achromatomaly"] .dot.nut, body[data-cvd="achromatomaly"] .flag.nut { color: #fff; }
 
 /* Summary */
 .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
