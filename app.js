@@ -1,5 +1,20 @@
 "use strict";
 
+// Right after a deploy the browser may still hold the previous index.html. If this
+// script finds an older page around it, reload once with a fresh URL to fetch the new one.
+(() => {
+  const needed = ["farm-stats", "cvd", "lang-switch", "btn-undo", "focus-picker"];
+  if (needed.every((id) => document.getElementById(id))) return;
+  const KEY = "dst-planner-reloaded";
+  if (sessionStorage.getItem(KEY)) return;
+  sessionStorage.setItem(KEY, "1");
+  const url = new URL(location.href);
+  url.searchParams.set("r", Date.now());
+  location.replace(url.toString());
+  throw new Error("Outdated page; reloading.");
+})();
+sessionStorage.removeItem("dst-planner-reloaded");
+
 // ---------- State ----------
 const STORE_KEY = "dst-giant-planner-v1";
 const MAX_SIDE = 8;
