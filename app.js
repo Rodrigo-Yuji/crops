@@ -400,11 +400,11 @@ function renderSeasonFx() {
   if (box.dataset.season === state.season) return;
   box.dataset.season = state.season;
   box.innerHTML = "";
+  if (state.season === "summer") return renderLensFlare(box);
   const conf = {
-    autumn: { n: 16, make: () => leafSvg(Math.round(rnd(14, 26)), pickOne(LEAF_COLORS)), dur: [9, 16], sway: [20, 60] },
-    winter: { n: 28, make: () => snowSvg(Math.round(rnd(8, 18))), dur: [10, 20], sway: [10, 35] },
-    spring: { n: 45, make: () => "", dur: [0.7, 1.3], sway: [0, 0] },
-    summer: { n: 22, make: () => "", dur: [8, 15], sway: [15, 45] },
+    autumn: { n: 14, make: () => leafSvg(Math.round(rnd(26, 44)), pickOne(LEAF_COLORS)), dur: [10, 18], sway: [30, 80] },
+    winter: { n: 24, make: () => snowSvg(Math.round(rnd(18, 34))), dur: [11, 22], sway: [15, 45] },
+    spring: { n: 40, make: () => "", dur: [0.8, 1.4], sway: [0, 0] },
   }[state.season];
   for (let i = 0; i < conf.n; i++) {
     const p = el("span", "p", conf.make());
@@ -413,9 +413,30 @@ function renderSeasonFx() {
     p.style.animationDuration = `${dur}s`;
     p.style.animationDelay = `${-rnd(0, dur)}s`; // start mid-flight so the panel is never empty
     p.style.setProperty("--sway", `${rnd(...conf.sway) * (Math.random() < 0.5 ? -1 : 1)}px`);
-    p.style.setProperty("--len", `${Math.round(rnd(12, 26))}px`);
-    p.style.setProperty("--size", `${Math.round(rnd(7, 13))}px`);
+    p.style.setProperty("--len", `${Math.round(rnd(24, 44))}px`);
     p.style.setProperty("--rest", `${rnd(0, 95)}%`);
+    box.append(p);
+  }
+}
+
+// Summer: sun glare as seen through a camera lens. A sun glow in the corner and
+// a chain of soft discs, rings and aperture hexagons along the diagonal through it.
+const FLARE_TINTS = ["255,200,90", "255,160,60", "255,225,150", "140,210,200", "190,160,230"];
+function renderLensFlare(box) {
+  box.append(el("span", "sun"));
+  const n = 11;
+  for (let i = 0; i < n; i++) {
+    const t = (i + rnd(0.2, 0.8)) / n; // 0 = at the sun, 1 = far corner
+    const kind = pickOne(["disc", "disc", "hex", "hex", "ring"]);
+    const size = Math.round(kind === "ring" ? rnd(70, 140) : rnd(26, 90) * (1 - t * 0.4));
+    const p = el("span", `p flare ${kind}`);
+    p.style.left = `calc(${88 - t * 82}% - ${size / 2}px)`;
+    p.style.top = `calc(${6 + t * 82}% - ${size / 2}px)`;
+    p.style.setProperty("--size", `${size}px`);
+    p.style.setProperty("--tint", pickOne(FLARE_TINTS));
+    const dur = rnd(6, 11);
+    p.style.animationDuration = `${dur}s`;
+    p.style.animationDelay = `${-rnd(0, dur)}s`;
     box.append(p);
   }
 }

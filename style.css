@@ -223,7 +223,7 @@ button.small { padding: 2px 12px; font-size: 15px; }
 
 .season-fx[data-season="spring"] { opacity: .32; }
 .season-fx[data-season="spring"] .p {
-  width: 1.6px; height: var(--len); border-radius: 2px; animation-name: fx-rain;
+  width: 2.4px; height: var(--len); border-radius: 2px; animation-name: fx-rain;
   background: linear-gradient(transparent, #3f6f9a);
 }
 @keyframes fx-rain {
@@ -231,26 +231,37 @@ button.small { padding: 2px 12px; font-size: 15px; }
   100% { top: 105%; transform: translateX(-60px) rotate(12deg); }
 }
 
-/* Summer: warm haze from above and dry embers/pollen drifting up. */
-.season-fx[data-season="summer"] {
-  opacity: .4;
-  background: radial-gradient(ellipse 70% 45% at 85% -5%, rgba(240,150,40,.6), transparent 70%);
+/* Summer: sun glare through a lens — a glow in the corner and a chain of flare
+   discs, rings and aperture hexagons along the diagonal, gently breathing. */
+.season-fx[data-season="summer"] { opacity: .55; }
+.season-fx .sun {
+  position: absolute; right: -90px; top: -90px; width: 300px; height: 300px; border-radius: 50%;
+  background:
+    radial-gradient(circle, rgba(255,250,225,.95) 0 9%, rgba(255,215,120,.75) 20%, rgba(255,170,60,.3) 42%, transparent 70%),
+    repeating-conic-gradient(from 8deg, rgba(255,220,140,.35) 0 3deg, transparent 3deg 22deg);
+  -webkit-mask: radial-gradient(circle, #000 35%, transparent 70%);
+  mask: radial-gradient(circle, #000 35%, transparent 70%);
+  animation: fx-sun 14s ease-in-out infinite;
 }
-.season-fx[data-season="summer"] .p {
-  top: auto; bottom: -4%; border-radius: 50%; width: var(--size); height: var(--size);
-  background: radial-gradient(circle, #e8741a 0 38%, rgba(214,90,20,.55) 58%, transparent 72%);
-  animation-name: fx-ember; animation-timing-function: ease-in-out;
+@keyframes fx-sun { 50% { transform: rotate(10deg) scale(1.06); } }
+.season-fx .flare {
+  width: var(--size); height: var(--size);
+  animation-name: fx-flare; animation-timing-function: ease-in-out;
 }
-@keyframes fx-ember {
-  0%   { bottom: -4%;  transform: translateX(0);                opacity: 0; }
-  15%  { opacity: 1; }
-  50%  { transform: translateX(var(--sway)); }
-  85%  { opacity: .8; }
-  100% { bottom: 100%; transform: translateX(calc(var(--sway) * -.5)); opacity: 0; }
+.season-fx .flare.disc { border-radius: 50%; background: radial-gradient(circle, rgba(var(--tint),.75) 0 40%, rgba(var(--tint),.35) 65%, transparent 72%); }
+.season-fx .flare.hex {
+  clip-path: polygon(25% 5%, 75% 5%, 100% 50%, 75% 95%, 25% 95%, 0 50%);
+  background: radial-gradient(circle, rgba(var(--tint),.65) 0 45%, rgba(var(--tint),.3) 75%);
+}
+.season-fx .flare.ring { border-radius: 50%; background: radial-gradient(circle, transparent 0 56%, rgba(var(--tint),.7) 63%, transparent 70%); }
+@keyframes fx-flare {
+  0%, 100% { opacity: .55; transform: translate(0, 0) scale(.94); }
+  50%      { opacity: 1;   transform: translate(-8px, 6px) scale(1.06); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .season-fx .p { animation: none !important; top: var(--rest) !important; bottom: auto !important; }
+  .season-fx .p:not(.flare) { animation: none !important; top: var(--rest) !important; }
+  .season-fx .flare, .season-fx .sun { animation: none !important; }
 }
 
 /* Farm size steppers */
