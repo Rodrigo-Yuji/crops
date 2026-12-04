@@ -1554,9 +1554,19 @@ function renderSize() {
 
 window.addEventListener("mouseup", () => { painting = false; erasing = false; strokeStart = null; });
 
-// On the farm, the browser's own menu never opens: right click and long press only
-// remove plants.
-$("farm").addEventListener("contextmenu", (e) => e.preventDefault());
+// The browser's own menu never opens on the page (right click and long press are for
+// removing plants); text boxes keep it, for copy and paste.
+document.addEventListener("contextmenu", (e) => {
+  if (!e.target.closest?.("input, textarea")) e.preventDefault();
+});
+// A right-button drag may start anywhere in the farm panel, off the mounds too:
+// it removes whatever mounds it then passes over.
+document.querySelector(".farm-wrap").addEventListener("mousedown", (e) => {
+  if (e.button !== 2 || e.target.closest(".slot")) return;
+  strokeStart = snapshot();
+  painting = true;
+  erasing = true;
+});
 
 // Touch: a tap plants (the browser turns it into a click); holding a finger on a
 // mound removes its plant, and sliding the finger afterwards keeps removing.
