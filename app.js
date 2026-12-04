@@ -967,6 +967,8 @@ function placeMound(node, i, t) {
 }
 
 let painting = false;
+let erasing = false; // the current stroke removes plants (right button / long press)
+let touchHandled = false; // a long press already acted; ignore the mouse events the touch makes
 let strokeStart = null; // snapshot taken when a paint stroke begins
 function paint(t, i, erase) {
   const val = erase || state.tool === "erase" ? null : state.tool;
@@ -1010,14 +1012,19 @@ function renderFarm() {
           tr.nutrientsOnTile(L.map((l, k) => l + sign(p.pool[k])).join(" ")) + "\n" +
           (p.issues.length ? p.issues.map((x) => "• " + tr.issues[x]).join("\n") : tr.readyTip);
       }
+      s.dataset.t = t; s.dataset.i = i;
+      // Left button plants (or erases with the Eraser); right button only removes.
+      // Either one held down and dragged keeps going over the mounds it crosses.
       s.onmousedown = (e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 && e.button !== 2) return;
+        if (touchHandled) return; // a touch already did this (long press)
+        e.preventDefault();
         strokeStart = snapshot();
         painting = true;
-        paint(t, i, false);
+        erasing = e.button === 2;
+        paint(t, i, erasing);
       };
-      s.onmouseenter = () => { if (painting) paint(t, i, false); };
-      s.oncontextmenu = (e) => { e.preventDefault(); paint(t, i, true); };
+      s.onmouseenter = () => { if (painting) paint(t, i, erasing); };
       slots.append(s);
     });
     box.append(slots);
@@ -1545,7 +1552,60 @@ function renderSize() {
   });
 }
 
-window.addEventListener("mouseup", () => { painting = false; strokeStart = null; });
+window.addEventListener("mouseup", () => { painting = false; erasing = false; strokeStart = null; });
+
+// On the farm, the browser's own menu never opens: right click and long press only
+// remove plants.
+$("farm").addEventListener("contextmenu", (e) => e.preventDefault());
+
+// Touch: a tap plants (the browser turns it into a click); holding a finger on a
+// mound removes its plant, and sliding the finger afterwards keeps removing.
+(() => {
+  const farm = $("farm");
+  const HOLD_MS = 450;
+  let timer = null, start = null;
+  const slotAt = (x, y) => document.elementFromPoint(x, y)?.closest?.(".slot[data-t]");
+  const eraseAt = (x, y) => {
+    const s = slotAt(x, y);
+    if (s) paint(+s.dataset.t, +s.dataset.i, true);
+  };
+  farm.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) return;
+    const p = e.touches[0];
+    if (!slotAt(p.clientX, p.clientY)) return;
+    start = { x: p.clientX, y: p.clientY };
+    touchHandled = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      touchHandled = true; // from now on this touch removes plants
+      strokeStart = snapshot();
+      painting = true; erasing = true;
+      navigator.vibrate?.(15);
+      eraseAt(start.x, start.y);
+    }, HOLD_MS);
+  }, { passive: true });
+  farm.addEventListener("touchmove", (e) => {
+    const p = e.touches[0];
+    if (!touchHandled) {
+      // Moving before the hold completes means scrolling: cancel the hold.
+      if (start && Math.hypot(p.clientX - start.x, p.clientY - start.y) > 10) clearTimeout(timer);
+      return;
+    }
+    e.preventDefault(); // keep the page still while erasing with the finger
+    eraseAt(p.clientX, p.clientY);
+  }, { passive: false });
+  const end = (e) => {
+    clearTimeout(timer);
+    if (touchHandled) {
+      e.preventDefault(); // no click (which would plant) after a long press
+      painting = false; erasing = false; strokeStart = null;
+      setTimeout(() => (touchHandled = false), 400);
+    }
+    start = null;
+  };
+  farm.addEventListener("touchend", end, { passive: false });
+  farm.addEventListener("touchcancel", end, { passive: false });
+})();
 window.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.target.matches("input, select, textarea")) return;
   const k = e.key.toLowerCase();

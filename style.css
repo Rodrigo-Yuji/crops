@@ -567,3 +567,6 @@ body[data-cvd="achromatomaly"] .dot.nut, body[data-cvd="achromatomaly"] .flag.nu
 
 /* Square: a little room between the mounds and the tile frame. */
 .tile.square { padding: 4px; }
+
+/* No text selection or iOS callout when holding a finger on the farm. */
+.farm { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
